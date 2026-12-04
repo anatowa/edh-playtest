@@ -104,7 +104,7 @@ window.addEventListener('DOMContentLoaded', () => {
             if (e.target === dialogModal) closeDialog(null);
         });
         document.getElementById('dialogOkBtn').addEventListener('click', () => closeDialog(true));
-        document.getElementById('dialogCancelBtn').addEventListener('click', () => closeDialog(null));
+        document.getElementById('dialogCancelBtn').addEventListener('click', () => closeDialog(false));
         document.getElementById('dialogInput').addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); closeDialog(true); }
         });
@@ -155,6 +155,9 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     // 開いたままのタブで共有 URL を貼られた・外されたときは、読み込み直して表示を切り替える
     window.addEventListener('hashchange', () => {
-        if (sharedDeckViewActive || readDeckShareCode(location.hash)) location.reload();
+        if (!sharedDeckViewActive && !readDeckShareCode(location.hash)) return;
+        // 自動保存の待ち時間中に読み込み直すと、直前の入力が消えるので先に保存する
+        if (!sharedDeckViewActive) saveDecksToStorage();
+        location.reload();
     });
 });

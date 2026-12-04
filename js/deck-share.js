@@ -9,6 +9,12 @@ const DECK_SHARE_PARAM = 'deck';
 const DECK_SHARE_VERSION = 1;
 const DECK_SHARE_MAX_CODE = 20000;        // 受け取る符号の長さの上限（文字数）
 const DECK_SHARE_MAX_BYTES = 200 * 1024;  // 展開後の大きさの上限（細工された URL で固まらないように）
+// メインデッキと候補を合わせた行数の上限。開いただけでカード情報を自動取得するので、
+// 細工された URL で Scryfall に大量の問い合わせを出させないようにする（統率者戦は 100 枚）
+const DECK_SHARE_MAX_LINES = 300;
+// 枚数の合計の上限（「99 島」のような行を並べて、開いた人の画面を固まらせないように）
+const DECK_SHARE_MAX_CARDS = 600;
+const DECK_SHARE_SHORTEN_TIMEOUT_MS = 15000;
 // 公開ページの URL。手元（localhost など）で開いているときは、共有 URL をこちらに向ける
 // （手元の URL は他の人が開けず、短縮サービスにも断られるため）
 const DECK_SHARE_PUBLIC_URL = 'https://anatowa.github.io/edh-playtest/';
@@ -51,6 +57,22 @@ async function deckSharePipe(bytes, transform, limit) {
     return out;
 }
 
+// メインデッキと候補の、空行を除いた行数
+function countDeckShareLines(list, candidate) {
+    return (String(list || '') + '\n' + String(candidate || '')).split(/\r?\n/).filter(l => l.trim()).length;
+}
+
+// メインデッキと候補の、枚数の合計（行頭の数字。無ければ 1 枚）
+function countDeckShareCards(list, candidate) {
+    return (String(list || '') + '\n' + String(candidate || '')).split(/\r?\n/).filter(l => l.trim())
+        .reduce((n, l) => n + Math.max(1, Number((l.trim().match(/^(\d+)\s/) || [])[1]) || 1), 0);
+}
+
+// 共有できる大きさか（行数と枚数の上限以内か）
+function isDeckShareSizeOk(list, candidate) {
+    return countDeckShareLines(list, candidate) <= DECK_SHARE_MAX_LINES && countDeckShareCards(list, candidate) <= DECK_SHARE_MAX_CARDS;
+}
+
 // deck: { name, list, candidate } → URL に入れる符号
 async function encodeDeckShare(deck) {
     const json = JSON.stringify({
@@ -80,10 +102,12 @@ async function decodeDeckShare(code) {
     if (obj.v !== DECK_SHARE_VERSION) throw new Error('この共有 URL は新しい形式のため読み込めません');
     const list = obj.d.trim();
     if (!list) throw new Error('共有 URL にデッキリストがありません');
+    const candidate = typeof obj.c === 'string' ? obj.c.trim() : '';
+    if (!isDeckShareSizeOk(list, candidate)) throw new Error('共有データが大きすぎます');
     return {
         name: (typeof obj.n === 'string' ? obj.n.trim() : '').slice(0, 100) || '共有デッキ',
         list,
-        candidate: typeof obj.c === 'string' ? obj.c.trim() : ''
+        candidate
     };
 }
 
@@ -124,17 +148,18 @@ function parseDeckShareShortenResponse(json) {
 
 // 共有 URL を短縮サービスに送り、短縮 URL を返す
 async function shortenDeckShareUrl(url) {
-    const res = await fetch(DECK_SHARE_SHORTENER + '?format=json&url=' + encodeURIComponent(url));
+    // 応答が無いまま待ち続けないよう、時間切れを付ける
+    const res = await fetch(DECK_SHARE_SHORTENER + '?format=json&url=' + encodeURIComponent(url), { signal: AbortSignal.timeout(DECK_SHARE_SHORTEN_TIMEOUT_MS) });
     return parseDeckShareShortenResponse(await res.json());
 }
 
 // ---------- 画面の操作 ----------
 
 // クリップボードに入れる。入れられなかったとき（権限が無いなど）は、手でコピーできるよう小窓に出す
-async function copyDeckShareText(text, doneMessage, title) {
+async function copyDeckShareText(text, doneMessage, title, toastType) {
     try {
         await navigator.clipboard.writeText(text);
-        showToast(doneMessage);
+        showToast(doneMessage, toastType);
     } catch (e) {
         await uiPrompt(title || '共有 URL', '自動でコピーできませんでした。下の内容をコピーしてください。', text);
     }
@@ -146,6 +171,11 @@ async function copyDeckShareUrl() {
     const deck = currentDeckId && decksData[currentDeckId];
     if (!deck || !String(deck.list || '').trim()) { showToast('共有するデッキリストがありません', 'warn'); return; }
     if (typeof CompressionStream === 'undefined') { showToast('このブラウザでは共有 URL を作れません', 'warn'); return; }
+    // 上限を超えるデッキは、作っても相手が開けない
+    if (!isDeckShareSizeOk(deck.list, deck.candidate)) {
+        showToast('デッキが大きすぎて共有できません（メインと候補を合わせて ' + DECK_SHARE_MAX_LINES + ' 行・' + DECK_SHARE_MAX_CARDS + ' 枚まで）', 'warn');
+        return;
+    }
 
     let url;
     try {
@@ -168,15 +198,18 @@ async function copyDeckShareUrl() {
         okLabel: '短縮してコピー',
         cancelLabel: 'そのままコピー'
     });
+    // Esc や枠外クリックで閉じたときは、何もコピーしない
+    if (shorten === null) return;
     if (!shorten) { await copyDeckShareText(url, longMessage); return; }
 
     try {
+        showToast('短縮しています…');
         const short = await shortenDeckShareUrl(url);
         await copyDeckShareText(short, '短縮した共有 URL をコピーしました（' + short + '）');
     } catch (e) {
         console.warn('共有 URL の短縮に失敗:', e);
-        showToast('短縮できなかったので、長い URL のままコピーします', 'warn');
-        await copyDeckShareText(url, longMessage);
+        // 通知は1つにまとめる（続けて出すと、短縮できなかったことが上書きされて見えない）
+        await copyDeckShareText(url, '短縮できなかったので、長い URL のままコピーしました（' + url.length + ' 文字）', null, 'warn');
     }
 }
 

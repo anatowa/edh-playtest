@@ -36,7 +36,8 @@ function closeDialog(accepted) {
     const resolve = dialogResolver;
     dialogResolver = null;
     if (!resolve) return;
-    if (!accepted) { resolve(dialogHasInput ? null : false); return; }
+    // 入力なしのダイアログ: 左のボタン（キャンセル）は false、Esc や枠外クリックで閉じたら null
+    if (!accepted) { resolve(dialogHasInput || accepted !== false ? null : false); return; }
     resolve(dialogHasInput ? document.getElementById('dialogInput').value : true);
 }
 

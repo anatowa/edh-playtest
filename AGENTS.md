@@ -84,6 +84,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 - **WONDER（wonder.wisdom-guild.net）への問い合わせは必ず `server.js` の `fetchUpstream` を通す。** 2 秒以上間隔を空けて1件ずつ送り、同じ検索は 10 分キャッシュする仕組みが入っている。WONDER の `robots.txt` は検索ページのクロールを禁止しているため、人が操作したときだけ検索する個人利用の前提を崩さない（自動で繰り返す処理を足さない）。
 - **Scryfall への問い合わせは必ず `scryfallSearch`（`scryfall.js`）を通す。** 間隔を空けて1件ずつ送り、利用制限にかかったら待つ仕組みが入っている。`fetch` を直接書かない。一度に大量の問い合わせを出す処理も足さない。
 - **カード名や外部から来た文字列を `innerHTML` に入れるときは `escapeHtml` を通す。**
+- **デッキの内容を外部のサービスへ自動で送らない。** 共有 URL の短縮（is.gd）は、利用者が確認の小窓で選んだときだけ送る（`deck-share.js`）。共有 URL で開いたデッキは、行数と枚数の上限（`DECK_SHARE_MAX_LINES` / `DECK_SHARE_MAX_CARDS`）を超えると開かない（開いただけで Scryfall への問い合わせが大量に出たり、画面が固まったりするのを防ぐため）。
 
 ### 書き方
 

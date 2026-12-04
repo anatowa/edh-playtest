@@ -5,7 +5,7 @@ const { loadApp } = require('./helpers/load-app.js');
 
 const app = loadApp(['core', 'deck-share'])(
     'encodeDeckShare', 'decodeDeckShare', 'buildDeckShareUrl', 'readDeckShareCode',
-    'deckShareToBase64Url', 'deckSharePipe', 'isDeckShareLocalUrl', 'parseDeckShareShortenResponse', 'deckSharePageUrl'
+    'deckShareToBase64Url', 'deckSharePipe', 'isDeckShareLocalUrl', 'parseDeckShareShortenResponse', 'deckSharePageUrl', 'countDeckShareLines', 'countDeckShareCards'
 );
 
 const pick = (d) => ({ name: d.name, list: d.list, candidate: d.candidate });
@@ -84,4 +84,16 @@ test('手元で開いているときの共有 URL は公開ページに向ける
     assert.strictEqual(app.deckSharePageUrl('http://127.0.0.1:8765/index.html'), 'https://anatowa.github.io/edh-playtest/');
     assert.strictEqual(app.deckSharePageUrl('file:///Users/x/index.html'), 'https://anatowa.github.io/edh-playtest/');
     assert.strictEqual(app.deckSharePageUrl('https://example.github.io/edh-playtest/'), 'https://example.github.io/edh-playtest/');
+});
+
+test('行数が上限を超える共有デッキは開かない（開いただけで大量の問い合わせを出させない）', async () => {
+    const lines = (n) => Array.from({ length: n }, (_, i) => '1 Card ' + i).join('\n');
+    assert.strictEqual(app.countDeckShareLines('1 a\n\n 1 b \r\n', '1 c\n'), 3);
+    const ok = await app.encodeDeckShare({ name: 'a', list: lines(200), candidate: lines(100) });
+    assert.strictEqual((await app.decodeDeckShare(ok)).list.split('\n').length, 200);
+    await assert.rejects(app.decodeDeckShare(await app.encodeDeckShare({ name: 'a', list: lines(301), candidate: '' })), /大きすぎます/);
+    await assert.rejects(app.decodeDeckShare(await app.encodeDeckShare({ name: 'a', list: lines(200), candidate: lines(101) })), /大きすぎます/);
+    // 行数は少なくても、枚数の合計が多すぎるものは開かない
+    assert.strictEqual(app.countDeckShareCards('99 島\n1 沼\n平地', '2 森'), 103);
+    await assert.rejects(app.decodeDeckShare(await app.encodeDeckShare({ name: 'a', list: Array.from({ length: 10 }, (_, i) => '99 Card ' + i).join('\n'), candidate: '' })), /大きすぎます/);
 });
