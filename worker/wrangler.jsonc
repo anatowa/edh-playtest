@@ -10,7 +10,8 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
-    // 中継を使ってよいページの発信元（カンマ区切り）。127.0.0.1 / localhost は手元での動作確認用
-    "ALLOWED_ORIGINS": "https://anatowa.github.io,http://127.0.0.1:8765,http://localhost:8765"
+    // 中継を使ってよいページの発信元（カンマ区切り）。本番は公開サイトだけ。
+    // 手元で `npm run dev` するときは .dev.vars の ALLOWED_ORIGINS がこれを上書きする（.dev.vars.example を参照）
+    "ALLOWED_ORIGINS": "https://anatowa.github.io"
   }
 }

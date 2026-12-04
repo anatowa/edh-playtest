@@ -157,10 +157,31 @@ async function handleSearch(url, ctx, cors) {
 
 const resolveCache = new Map();
 
+// ボディを上限まで読む（server.js と同じく、全部を読み込んでから検査しない）。超えたら null
+async function readBodyLimited(request, limit) {
+    const declared = Number(request.headers.get('content-length'));
+    if (declared > limit) return null;
+    if (!request.body) return '';
+    const reader = request.body.getReader();
+    const chunks = [];
+    let size = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) { try { await reader.cancel(); } catch (e) { /* 打ち切り */ } return null; }
+        chunks.push(value);
+    }
+    const all = new Uint8Array(size);
+    let off = 0;
+    for (const c of chunks) { all.set(c, off); off += c.byteLength; }
+    return new TextDecoder().decode(all);
+}
+
 async function handleResolve(request, cors) {
     if (request.method !== 'POST') return json({ error: 'POST only' }, 405, cors);
-    const text = await request.text();
-    if (text.length > RESOLVE_BODY_LIMIT) return json({ error: 'too large' }, 413, cors);
+    const text = await readBodyLimited(request, RESOLVE_BODY_LIMIT);
+    if (text == null) return json({ error: 'too large' }, 413, cors);
     let urls;
     try { urls = JSON.parse(text).urls; } catch (e) { return json({ error: 'invalid json' }, 400, cors); }
     const targets = pickResolveTargets(urls, RESOLVE_MAX_URLS);

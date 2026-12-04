@@ -50,7 +50,7 @@ curl -s -H 'X-Price-Token: <合い言葉>' '<URL>/api/search?card=%E7%A8%B2%E5%A
 
 - `wrangler.jsonc` の `ALLOWED_ORIGINS`: 中継を使ってよいページの発信元。公開サイトの URL を変えたらここも変える
 - 合い言葉を変えるとき: もう一度 `npm run secret` を実行する。古い合い言葉はその場で無効になる
-- 手元で中継だけ動かすとき: `.dev.vars.example` を `.dev.vars` にコピーして合い言葉を書き、`npm run dev`（`http://127.0.0.1:8787`）
+- 手元で中継だけ動かすとき: `.dev.vars.example` を `.dev.vars` にコピーして合い言葉を書き、`npm run dev`（`http://127.0.0.1:8787`）。`.dev.vars` の `ALLOWED_ORIGINS` で手元の画面（`npm start`）からの利用を許可する
 - ログを見る: `npm run tail`
 
 ## 守っていること

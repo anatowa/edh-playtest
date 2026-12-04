@@ -120,6 +120,8 @@ async function priceApiFetch(path, init) {
     }
     if (res.status === 401) throw new Error('中継サーバーの合い言葉が違います');
     if (res.status === 403) throw new Error('中継サーバーがこのサイトからの利用を許可していません（ALLOWED_ORIGINS）');
+    // 中継は /api/... 以外に JSON の 404 を返す。URL にパスが付いているとここに来る
+    if (res.status === 404 && relay.url) throw new Error('中継サーバーの URL が正しくないようです。https://〜.workers.dev のようにドメインだけを入れてください');
     return res;
 }
 
@@ -135,13 +137,18 @@ async function fetchPriceCard(name, opt, fresh) {
     if (opt.stateLt) p.set('state_lt', opt.stateLt);
     if (opt.stateEx) p.set('state_ex', '1');
     p.set('stock_only', opt.stockOnly ? '1' : '0');
-    // 中継サーバーは要求ごとに別々に動くので、カード間の間隔はここで空ける（server.js は自分で直列化する）
+    // 中継サーバーは要求ごとに別々に動くので、カード間の間隔はここで空ける（server.js は自分で直列化する）。
+    // 前の応答を受け取ってから 2 秒空ける（要求の開始基準だと、複数ページのカードの直後に間隔が詰まる）
     if (readPriceRelay().url) {
         const wait = priceLastFetchAt + PRICE_RELAY_INTERVAL_MS - Date.now();
         if (wait > 0) await sleep(wait);
     }
-    priceLastFetchAt = Date.now();
-    const res = await priceApiFetch('/api/search?' + p.toString());
+    let res;
+    try {
+        res = await priceApiFetch('/api/search?' + p.toString());
+    } finally {
+        priceLastFetchAt = Date.now();
+    }
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
     return data;

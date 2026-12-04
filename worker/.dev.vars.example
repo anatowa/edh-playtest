@@ -1,3 +1,5 @@
-# `npm run dev`（wrangler dev）で手元で動かすときの合い言葉。
+# `npm run dev`（wrangler dev）で手元で動かすときの設定。
 # このファイルを .dev.vars という名前でコピーして値を書く（.dev.vars は Git に入れない）。
 PRICE_TOKEN=ここに合い言葉
+# 手元の画面（npm start）から中継を試すときの発信元。本番（wrangler.jsonc）は公開サイトだけを許可している
+ALLOWED_ORIGINS=http://127.0.0.1:8765,http://localhost:8765

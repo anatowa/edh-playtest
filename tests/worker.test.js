@@ -67,3 +67,11 @@ test('/api/resolve: リダイレクトのホスト以外の URL は辿らない'
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { urls: {} });
 });
+
+test('/api/resolve: 大きすぎるボディは読み切らずに 413', async () => {
+    const auth = { 'X-Price-Token': 'secret-token' };
+    const declared = await call('/api/resolve', { method: 'POST', body: '{"urls":[]}', headers: Object.assign({ 'Content-Length': String(10 * 1024 * 1024) }, auth) });
+    assert.equal(declared.status, 413, 'Content-Length だけで判断できるものは先に弾く');
+    const big = await call('/api/resolve', { method: 'POST', body: '{"urls":["' + 'x'.repeat(300 * 1024) + '"]}', headers: auth });
+    assert.equal(big.status, 413);
+});
