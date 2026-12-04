@@ -145,5 +145,16 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 保存済みのデッキをそのまま表示する
     const initialList = (document.getElementById('deckInput') || {}).value || '';
-    if (initialList.trim()) loadDeckData({ silent: true });
+    const showOwnDeck = () => { if (initialList.trim()) loadDeckData({ silent: true }); };
+
+    // 共有 URL（#deck=...）で開かれたら、自分のデッキの代わりに共有デッキを見るだけの表示で開く
+    if (readDeckShareCode(location.hash)) {
+        openSharedDeckFromUrl().then(opened => { if (!opened) showOwnDeck(); });
+    } else {
+        showOwnDeck();
+    }
+    // 開いたままのタブで共有 URL を貼られた・外されたときは、読み込み直して表示を切り替える
+    window.addEventListener('hashchange', () => {
+        if (sharedDeckViewActive || readDeckShareCode(location.hash)) location.reload();
+    });
 });

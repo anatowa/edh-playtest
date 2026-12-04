@@ -20,6 +20,7 @@ function openDialog(opts) {
     input.style.display = dialogHasInput ? 'block' : 'none';
     input.value = opts.defaultValue !== undefined ? String(opts.defaultValue) : '';
     okBtn.innerText = opts.okLabel || 'OK';
+    document.getElementById('dialogCancelBtn').innerText = opts.cancelLabel || 'キャンセル';
     okBtn.classList.toggle('danger', opts.danger === true);
 
     modal.classList.add('show');
