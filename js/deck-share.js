@@ -161,7 +161,9 @@ async function copyDeckShareUrl() {
     const shorten = await openDialog({
         title: '共有 URL',
         message: '共有 URL は ' + url.length + ' 文字です。短縮サービス（is.gd）で短くしますか？\n'
-            + '短縮すると、デッキ名とリストを含む URL が is.gd に送られます。作った短縮 URL は取り消せません。'
+            + '短縮すると、デッキ名とリストを含む URL が is.gd に送られます。\n'
+            // is.gd の説明（FAQ・API リファレンス）による: 短縮 URL は恒久的で、作った本人も削除・変更できない
+            + '短縮 URL に有効期限はなく、ずっと使えます（is.gd の規約に反すると止められることがあります）。一度作ると削除や変更はできません。'
             + (isDeckShareLocalUrl(location.href) ? '\n※ 手元（このPC）で開いているので、共有 URL は公開ページ（' + DECK_SHARE_PUBLIC_URL + '）のものにしています。' : ''),
         okLabel: '短縮してコピー',
         cancelLabel: 'そのままコピー'
