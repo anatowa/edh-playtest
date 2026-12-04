@@ -98,8 +98,19 @@ function renderPriceRelayState() {
     else el.textContent = 'いまの接続先: このサイトと同じサーバーの /api（npm start）';
 }
 
+// 中継サーバーの設定に問題があれば、その説明文を返す（問題なければ ''）。検索の前と各要求の前に使う
+function priceRelayProblem() {
+    const rawUrl = priceEl('priceRelayUrl').value.trim();
+    const relay = readPriceRelay();
+    if (rawUrl && !relay.url) return '中継サーバーの URL は http(s) で始まる形で入れてください（' + rawUrl + '）';
+    if (relay.url && !relay.token) return '中継サーバーの合い言葉が未入力です';
+    return '';
+}
+
 // /api/... への問い合わせ。中継サーバーが設定されていればそちらへ送り、合い言葉を付ける
 async function priceApiFetch(path, init) {
+    const problem = priceRelayProblem();
+    if (problem) throw new Error(problem);
     const relay = readPriceRelay();
     const opts = Object.assign({}, init || {});
     opts.headers = Object.assign({}, (init && init.headers) || {});
@@ -112,11 +123,13 @@ async function priceApiFetch(path, init) {
             ? '中継サーバーに接続できません。URL を確認してください（' + priceHostOf(relay.url) + '）'
             : 'サーバーに接続できません。npm start で起動してください');
     }
-    // 静的配信だけのサーバーでは /api が無く、JSON 以外（404 ページ）が返る
+    // 静的配信だけのサーバーでは /api が無く、JSON 以外（404 ページ）が返る。
+    // 中継では Cloudflare 自体が HTML のエラーページ（522 や 1101 など）を返すこともあるので、URL の誤りと区別できるように状態も添える
     if (!/json/.test(res.headers.get('content-type') || '')) {
-        throw new Error(relay.url
-            ? '中継サーバーの URL が正しくないようです（JSON が返りません）'
-            : 'この環境では価格調査に npm start で起動するサーバーか、「公開サイトで使う（中継サーバー）」の設定が必要です');
+        if (!relay.url) throw new Error('この環境では価格調査に npm start で起動するサーバーか、「公開サイトで使う（中継サーバー）」の設定が必要です');
+        throw new Error(res.status >= 500
+            ? '中継サーバー側でエラーが起きています（HTTP ' + res.status + '）。しばらくしてからやり直してください'
+            : '中継サーバーの URL が正しくないようです（HTTP ' + res.status + '、JSON が返りません）');
     }
     if (res.status === 401) throw new Error('中継サーバーの合い言葉が違います');
     if (res.status === 403) throw new Error('中継サーバーがこのサイトからの利用を許可していません（ALLOWED_ORIGINS）');
@@ -766,6 +779,14 @@ async function runPriceSearch(opts) {
     if (!reqs.length) {
         status.textContent = 'カード名を入力してください';
         status.classList.add('error');
+        return;
+    }
+    // 中継の設定が壊れていると全カードが同じ理由で失敗するので、ここで止める
+    const relayProblem = priceRelayProblem();
+    if (relayProblem) {
+        status.textContent = relayProblem;
+        status.classList.add('error');
+        priceEl('priceRelayGroup').open = true;
         return;
     }
     status.classList.remove('error');

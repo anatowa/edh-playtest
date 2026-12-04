@@ -75,3 +75,25 @@ test('/api/resolve: 大きすぎるボディは読み切らずに 413', async ()
     const big = await call('/api/resolve', { method: 'POST', body: '{"urls":["' + 'x'.repeat(300 * 1024) + '"]}', headers: auth });
     assert.equal(big.status, 413);
 });
+
+test('/api/search: 同時に来た要求も WONDER へは 2 秒以上空けて順番に送る', async () => {
+    const realFetch = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = async (url) => {
+        calls.push({ url: String(url), at: Date.now() });
+        return new Response('<html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    };
+    try {
+        const auth = { 'X-Price-Token': 'secret-token' };
+        const [a, b] = await Promise.all([
+            call('/api/search?card=a', { headers: auth }),
+            call('/api/search?card=b', { headers: auth })
+        ]);
+        assert.equal(a.status, 200);
+        assert.equal(b.status, 200);
+        assert.equal(calls.length, 2);
+        assert.ok(calls[1].at - calls[0].at >= 1900, '2 件目は 1 件目から 2 秒空く: ' + (calls[1].at - calls[0].at) + 'ms');
+    } finally {
+        globalThis.fetch = realFetch;
+    }
+});

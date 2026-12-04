@@ -6,8 +6,8 @@
 //   - 合い言葉（PRICE_TOKEN）が合わない要求は何もせず 401 を返す。URL を知られても他人は使えない
 //   - ブラウザからの要求は ALLOWED_ORIGINS の発信元だけ受け付ける（CORS）
 //   - 通信する相手は WONDER と、売り場リンクのリダイレクト先（link.cloud-strix.com）に固定。利用者が渡した URL をそのまま開くことはしない
-//   - WONDER への問い合わせは 2 秒以上間隔を空け、同じ検索は 10 分キャッシュする（Workers は要求ごとに別々に動くので、
-//     ここでの間隔は同じインスタンス内での最善努力。カード間の 2 秒待ちは画面側でも行う）
+//   - WONDER への問い合わせは 2 秒以上間隔を空け、同じ検索は 10 分キャッシュする（同じインスタンス内では直列化して守る。
+//     Workers は要求ごとに別のインスタンスで動くこともあるので、カード間の 2 秒待ちは画面側でも行う）
 
 import {
     parseResultPage, buildUpstreamUrl, parseSearchQuery, clampMaxPages, pickResolveTargets, resolveRedirect, PAGE_LIMIT
@@ -20,6 +20,7 @@ const UPSTREAM_TIMEOUT_MS = 20000;
 const RESOLVE_CONCURRENCY = 4;
 const RESOLVE_MAX_URLS = 300;
 const RESOLVE_BODY_LIMIT = 256 * 1024;
+const RESOLVE_CACHE_MAX = 2000; // 売り場リンクの解決結果を覚えておく上限（インスタンスが長生きしても増え続けないように）
 
 export default {
     fetch(request, env, ctx) {
@@ -92,6 +93,9 @@ function sleep(ms) {
 
 // ---------- WONDER への問い合わせ（間隔 + キャッシュ） ----------
 
+// 同じインスタンスに同時に来た要求を順番に処理するための連鎖（server.js の upstreamQueue と同じ仕組み）。
+// これが無いと、同時に来た 2 要求が同じ lastRequestAt から待ち時間を計算して、同時に WONDER へ送ってしまう
+let upstreamQueue = Promise.resolve();
 let lastRequestAt = 0;
 
 async function fetchUpstream(url, fresh, ctx) {
@@ -102,19 +106,22 @@ async function fetchUpstream(url, fresh, ctx) {
         if (hit) return hit.text();
     }
 
-    const remain = lastRequestAt + MIN_INTERVAL_MS - Date.now();
-    if (remain > 0) await sleep(remain);
-    lastRequestAt = Date.now();
-
-    let body;
-    try {
-        const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
-        if (!res.ok) throw new Error('upstream HTTP ' + res.status);
-        body = await res.text();
-    } catch (e) {
-        if (e && e.name === 'TimeoutError') throw new Error('WONDER が ' + (UPSTREAM_TIMEOUT_MS / 1000) + ' 秒以内に応答しませんでした');
-        throw e;
-    }
+    const task = upstreamQueue.then(async () => {
+        const remain = lastRequestAt + MIN_INTERVAL_MS - Date.now();
+        if (remain > 0) await sleep(remain);
+        lastRequestAt = Date.now();
+        try {
+            const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+            if (!res.ok) throw new Error('upstream HTTP ' + res.status);
+            return await res.text();
+        } catch (e) {
+            if (e && e.name === 'TimeoutError') throw new Error('WONDER が ' + (UPSTREAM_TIMEOUT_MS / 1000) + ' 秒以内に応答しませんでした');
+            throw e;
+        }
+    });
+    // 失敗しても連鎖は止めない（次の要求は進める）
+    upstreamQueue = task.catch(() => {});
+    const body = await task;
 
     if (cache) {
         const stored = new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=' + CACHE_TTL_S } });
@@ -194,7 +201,11 @@ async function handleResolve(request, cors) {
             const u = targets[i++];
             if (!resolveCache.has(u)) {
                 const r = await resolveRedirect(u, fetch, { userAgent: USER_AGENT });
-                if (r) resolveCache.set(u, r);
+                if (r) {
+                    // 上限を超えたら古いものから捨てる（Map は追加順を保つ）
+                    if (resolveCache.size >= RESOLVE_CACHE_MAX) resolveCache.delete(resolveCache.keys().next().value);
+                    resolveCache.set(u, r);
+                }
             }
             out[u] = resolveCache.get(u) || null;
         }
