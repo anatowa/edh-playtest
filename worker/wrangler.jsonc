@@ -1,0 +1,16 @@
+// Cloudflare Workers の設定。手で書き換えるのは ALLOWED_ORIGINS（許可する公開サイトの URL）だけ。
+// 合い言葉（PRICE_TOKEN）はここには書かず、`npm run secret` で登録する。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "edh-price-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2025-10-01",
+  "observability": { "enabled": true },
+  // 公開 URL は workers.dev だけにし、バージョンごとのプレビュー URL は作らない（入口を増やさない）
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    // 中継を使ってよいページの発信元（カンマ区切り）。127.0.0.1 / localhost は手元での動作確認用
+    "ALLOWED_ORIGINS": "https://anatowa.github.io,http://127.0.0.1:8765,http://localhost:8765"
+  }
+}

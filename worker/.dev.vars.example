@@ -1,0 +1,3 @@
+# `npm run dev`（wrangler dev）で手元で動かすときの合い言葉。
+# このファイルを .dev.vars という名前でコピーして値を書く（.dev.vars は Git に入れない）。
+PRICE_TOKEN=ここに合い言葉

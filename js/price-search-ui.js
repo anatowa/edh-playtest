@@ -10,8 +10,10 @@ const PRICE_LS = {
     cards: 'edh_price_cards',
     options: 'edh_price_options',
     results: 'edh_price_results',
-    images: 'edh_price_images_v1'
+    images: 'edh_price_images_v1',
+    relay: 'edh_price_relay'
 };
+const PRICE_RELAY_INTERVAL_MS = 2000; // 中継サーバー経由のとき、カード間で空ける間隔（WONDER への負荷配慮を画面側でも守る）
 const PRICE_NO_SHIPPING = '<span class="tag note">送料は含みません</span>';
 const PRICE_OLD_MS = 6 * 60 * 60 * 1000; // 取得から 6 時間以上たった結果は目立たせる
 const PRICE_SAVE_ROWS = 60; // 結果を保存するときの 1 カードあたりの出品数（デッキ全体でも localStorage に収まるように）
@@ -71,7 +73,59 @@ function writePriceOptions(o) {
     priceEl('priceShowCount').value = String(o.showCount == null ? 10 : o.showCount);
 }
 
+// ---------- 接続先（同じサーバーの /api か、中継サーバーか） ----------
+
+// 公開サイト（GitHub Pages）では server.js が無いので、Cloudflare Workers の中継（worker/）を URL と合い言葉で指定して使う
+function readPriceRelay() {
+    const url = priceEl('priceRelayUrl').value.trim().replace(/\/+$/, '');
+    return { url: isPriceHttpUrl(url) ? url : '', token: priceEl('priceRelayToken').value };
+}
+
+function writePriceRelay(r) {
+    priceEl('priceRelayUrl').value = (r && r.url) || '';
+    priceEl('priceRelayToken').value = (r && r.token) || '';
+}
+
+// 接続先を示す文を更新する
+function renderPriceRelayState() {
+    const el = priceEl('priceRelayState');
+    if (!el) return;
+    const relay = readPriceRelay();
+    const rawUrl = priceEl('priceRelayUrl').value.trim();
+    if (rawUrl && !relay.url) { el.textContent = 'URL は http(s) で始まる形で入れてください'; el.classList.add('bad'); return; }
+    el.classList.remove('bad');
+    if (relay.url) el.textContent = 'いまの接続先: ' + priceHostOf(relay.url) + (relay.token ? '' : '（合い言葉が未入力）');
+    else el.textContent = 'いまの接続先: このサイトと同じサーバーの /api（npm start）';
+}
+
+// /api/... への問い合わせ。中継サーバーが設定されていればそちらへ送り、合い言葉を付ける
+async function priceApiFetch(path, init) {
+    const relay = readPriceRelay();
+    const opts = Object.assign({}, init || {});
+    opts.headers = Object.assign({}, (init && init.headers) || {});
+    if (relay.url) opts.headers['X-Price-Token'] = relay.token;
+    let res;
+    try {
+        res = await fetch(relay.url + path, opts);
+    } catch (e) {
+        throw new Error(relay.url
+            ? '中継サーバーに接続できません。URL を確認してください（' + priceHostOf(relay.url) + '）'
+            : 'サーバーに接続できません。npm start で起動してください');
+    }
+    // 静的配信だけのサーバーでは /api が無く、JSON 以外（404 ページ）が返る
+    if (!/json/.test(res.headers.get('content-type') || '')) {
+        throw new Error(relay.url
+            ? '中継サーバーの URL が正しくないようです（JSON が返りません）'
+            : 'この環境では価格調査に npm start で起動するサーバーか、「公開サイトで使う（中継サーバー）」の設定が必要です');
+    }
+    if (res.status === 401) throw new Error('中継サーバーの合い言葉が違います');
+    if (res.status === 403) throw new Error('中継サーバーがこのサイトからの利用を許可していません（ALLOWED_ORIGINS）');
+    return res;
+}
+
 // ---------- 取得 ----------
+
+let priceLastFetchAt = 0;
 
 async function fetchPriceCard(name, opt, fresh) {
     const p = new URLSearchParams({ card: name });
@@ -81,16 +135,13 @@ async function fetchPriceCard(name, opt, fresh) {
     if (opt.stateLt) p.set('state_lt', opt.stateLt);
     if (opt.stateEx) p.set('state_ex', '1');
     p.set('stock_only', opt.stockOnly ? '1' : '0');
-    let res;
-    try {
-        res = await fetch('/api/search?' + p.toString());
-    } catch (e) {
-        throw new Error('サーバーに接続できません。npm start で起動してください');
+    // 中継サーバーは要求ごとに別々に動くので、カード間の間隔はここで空ける（server.js は自分で直列化する）
+    if (readPriceRelay().url) {
+        const wait = priceLastFetchAt + PRICE_RELAY_INTERVAL_MS - Date.now();
+        if (wait > 0) await sleep(wait);
     }
-    // 静的配信だけのサーバーでは /api/search が無く、JSON 以外（404 ページ）が返る
-    if (!/json/.test(res.headers.get('content-type') || '')) {
-        throw new Error('価格調査には npm start で起動するサーバーが必要です');
-    }
+    priceLastFetchAt = Date.now();
+    const res = await priceApiFetch('/api/search?' + p.toString());
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
     return data;
@@ -151,7 +202,7 @@ async function resolvePriceLinks() {
     priceState.linksPending = true;
     renderPriceMatrix(p);
     try {
-        const res = await fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: todo }) });
+        const res = await priceApiFetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: todo }) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
         for (const [src, dst] of Object.entries(json.urls || {})) if (dst) priceState.direct.set(src, dst);
@@ -879,7 +930,12 @@ function persistPriceInput() {
             lang: o.lang, stateGt: o.stateGt, stateLt: o.stateLt, stateEx: o.stateEx, stockOnly: o.stockOnly,
             noFoil: o.noFoil, noPlayed: o.noPlayed, noSpecial: o.noSpecial, showCount: o.showCount
         }));
+        // 中継サーバーの URL と合い言葉。URL には載せず、このブラウザの localStorage にだけ残す
+        const r = { url: priceEl('priceRelayUrl').value.trim(), token: priceEl('priceRelayToken').value };
+        if (r.url || r.token) localStorage.setItem(PRICE_LS.relay, JSON.stringify(r));
+        else localStorage.removeItem(PRICE_LS.relay);
     } catch (e) { /* 保存できなくても動作には影響しない */ }
+    renderPriceRelayState();
 }
 
 function restorePriceInput() {
@@ -888,6 +944,11 @@ function restorePriceInput() {
         const o = JSON.parse(localStorage.getItem(PRICE_LS.options) || 'null');
         if (o) writePriceOptions(o);
     } catch (e) { /* 壊れていれば既定値のまま */ }
+    try {
+        const r = JSON.parse(localStorage.getItem(PRICE_LS.relay) || 'null');
+        if (r && typeof r === 'object') writePriceRelay(r);
+    } catch (e) { /* 壊れていれば未設定のまま */ }
+    renderPriceRelayState();
     updatePriceLineCount();
 }
 
@@ -916,6 +977,9 @@ function initPriceSearch() {
     if (!form) return;
     form.addEventListener('submit', (ev) => { ev.preventDefault(); runPriceSearch(); });
     form.addEventListener('change', persistPriceInput);
+    // 中継サーバーの欄は入力中にも接続先の表示を更新する
+    priceEl('priceRelayUrl').addEventListener('input', renderPriceRelayState);
+    priceEl('priceRelayToken').addEventListener('input', renderPriceRelayState);
     const cards = priceEl('priceCards');
     cards.addEventListener('input', () => {
         updatePriceLineCount();

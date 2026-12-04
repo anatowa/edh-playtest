@@ -12,7 +12,7 @@
 - 価格調査: カードリストの価格を Wisdom Guild / WONDER のショップ価格サーチで調べ、最安の買い方（バラ買い・1店まとめ）とショップ比較を表示
 
 カード情報は Scryfall API からブラウザが直接取得し、デッキ・カード情報・価格調査の結果はブラウザの localStorage に保存します。
-サーバー側の処理は `server.js` の中継だけです（WONDER は CORS を許可していないため、HTML を取得して JSON に変換して返す）。価格調査以外の機能は静的配信だけで動きます。
+サーバー側の処理は WONDER の中継だけです（WONDER は CORS を許可していないため、HTML を取得して JSON に変換して返す）。中継は手元用の `server.js` と、公開サイト（GitHub Pages）用の Cloudflare Workers（`worker/`）の 2 つがあり、解析は `lib/wonder.js` を共有しています。価格調査以外の機能は静的配信だけで動きます。
 
 ## 動かし方
 
@@ -23,7 +23,7 @@ npm start        # http://127.0.0.1:8765/index.html で開く（node server.js�
 npm test         # テスト（Node.js 18 以上。node --test を使う）
 ```
 
-`python3 -m http.server` などの静的サーバーでも開けますが、その場合は価格調査タブだけ使えません（画面にその旨が出ます）。
+`python3 -m http.server` などの静的サーバーや GitHub Pages でも開けますが、その場合は価格調査タブで中継サーバー（`worker/README.md`）の URL と合い言葉を設定しないと使えません（画面にその旨が出ます）。
 
 ## ファイル構成
 
@@ -32,6 +32,8 @@ index.html          画面の HTML（イベントは onclick などの属性で�
 css/style.css       スタイル
 js/                 機能ごとのスクリプト（下の表）
 server.js           ローカルサーバー（静的配信と、価格調査のための WONDER 中継。Node.js 18 以上、依存なし）
+lib/wonder.js       WONDER の HTML 解析と問い合わせ URL の組み立て（server.js と worker/ で共有。CommonJS）
+worker/             価格調査の中継の Cloudflare Workers 版（公開サイト用。wrangler だけを devDependency に持つ）
 tests/              テスト（*.test.js）と、その補助（helpers/）
 ```
 
@@ -59,14 +61,16 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 | `price-search-ui.js` | 価格調査画面（検索条件、取得、結果の描画、カード画像のポップオーバー、保存と復元） | 触る |
 | `main.js` | 起動処理（保存データの復元、イベント登録） | 触る |
 
-`server.js` はブラウザでは読み込まず、`npm start` で Node.js が実行します。`/api/search` が WONDER の検索結果を JSON で返し、`/api/resolve` が「売り場」リンクのリダイレクト先を返します。HTML の解析関数は `module.exports` から取り出せるので、テストは `require('../server.js')` で行います（require しても listen はしません）。
+`server.js` はブラウザでは読み込まず、`npm start` で Node.js が実行します。`/api/search` が WONDER の検索結果を JSON で返し、`/api/resolve` が「売り場」リンクのリダイレクト先を返します。HTML の解析は `lib/wonder.js` にあり、`server.js` の `module.exports` からも取り出せるので、テストは `require('../server.js')` で行います（require しても listen はしません）。
+
+`worker/src/index.js` は同じ `/api/search` と `/api/resolve` を Cloudflare Workers で提供するもので、応答の形式は `server.js` と同じにしています。画面側は「中継サーバーの URL」が設定されていればそちらに合い言葉（`X-Price-Token`）を付けて送り、空なら同じサーバーの `/api` を使います。デプロイの手順は `worker/README.md` にあります。
 
 ## 守ること
 
 ### 構成
 
-- **ビルドなし・依存なしを保つ。** フレームワーク、バンドラー、npm パッケージ、TypeScript を持ち込まない。入れたい場合は先に相談する。
-- **`import` / `export` を使わない。** `js/` のファイルはすべて `<script>` で読み込む素のスクリプトで、1つのグローバルスコープを共有する。別ファイルの関数や変数はそのまま呼べる。例外は `server.js` だけで、これは Node.js が実行する CommonJS（`require` / `module.exports`）のファイルで、ブラウザでは読み込まない。
+- **ビルドなし・依存なしを保つ。** フレームワーク、バンドラー、npm パッケージ、TypeScript を持ち込まない。入れたい場合は先に相談する。例外は `worker/` だけで、Cloudflare にデプロイするための `wrangler` を devDependency に持つ（ブラウザで動くコードには影響しない）。
+- **`import` / `export` を使わない。** `js/` のファイルはすべて `<script>` で読み込む素のスクリプトで、1つのグローバルスコープを共有する。別ファイルの関数や変数はそのまま呼べる。例外は `server.js` と `lib/wonder.js`（Node.js が実行する CommonJS。`require` / `module.exports`）と、`worker/src/index.js`（wrangler が束ねる ES モジュール）で、いずれもブラウザでは読み込まない。
 - **ファイルのトップレベルでは宣言だけを書く。** 読み込み時に実行する処理は `main.js` の `DOMContentLoaded` の中に書く（他のファイルの関数が、まだ読み込まれていないことがあるため）。
 - **`index.html` や生成する HTML の `onclick` などから呼ぶ関数は、トップレベルの `function` で定義する。** 名前を変えるときは、HTML 側と文字列で組み立てている箇所も検索して直す。
 - **ファイルを足したら `index.html` の `<script>` と、このファイルの表に追加する。** `core.js` を最初、`main.js` を最後にする。
@@ -80,7 +84,8 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
   - `edh_card_data_cache_v1`: カード情報のキャッシュ
   - `edh_card_search_mode`: 検索モード
   - `edh_price_cards` / `edh_price_options` / `edh_price_results` / `edh_price_images_v1`: 価格調査のカードリスト、検索条件、前回の結果、カード画像の URL
-- **WONDER（wonder.wisdom-guild.net）への問い合わせは必ず `server.js` の `fetchUpstream` を通す。** 2 秒以上間隔を空けて1件ずつ送り、同じ検索は 10 分キャッシュする仕組みが入っている。WONDER の `robots.txt` は検索ページのクロールを禁止しているため、人が操作したときだけ検索する個人利用の前提を崩さない（自動で繰り返す処理を足さない）。
+  - `edh_price_relay`: 価格調査の中継サーバーの URL と合い言葉（公開サイトで使うとき）
+- **WONDER（wonder.wisdom-guild.net）への問い合わせは必ず `server.js` または `worker/src/index.js` の `fetchUpstream` を通す。** 2 秒以上間隔を空けて1件ずつ送り、同じ検索は 10 分キャッシュする仕組みが入っている。Workers は要求ごとに別々に動くので、中継サーバー経由のときはカード間の 2 秒待ちを画面側（`fetchPriceCard`）でも行う。WONDER の `robots.txt` は検索ページのクロールを禁止しているため、人が操作したときだけ検索する個人利用の前提を崩さない（自動で繰り返す処理を足さない）。
 - **Scryfall への問い合わせは必ず `scryfallSearch`（`scryfall.js`）を通す。** 間隔を空けて1件ずつ送り、利用制限にかかったら待つ仕組みが入っている。`fetch` を直接書かない。一度に大量の問い合わせを出す処理も足さない。
 - **カード名や外部から来た文字列を `innerHTML` に入れるときは `escapeHtml` を通す。**
 

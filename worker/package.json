@@ -1,0 +1,16 @@
+{
+  "name": "edh-price-relay",
+  "private": true,
+  "type": "module",
+  "description": "価格調査の中継（Cloudflare Workers）。公開サイトから WONDER を読むためのもの",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "login": "wrangler login",
+    "secret": "wrangler secret put PRICE_TOKEN",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

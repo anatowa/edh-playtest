@@ -361,6 +361,17 @@
                             </select>
                         </div>
                     </div>
+                    <details class="opt-group relay" id="priceRelayGroup">
+                        <summary>公開サイトで使う（中継サーバー）</summary>
+                        <p class="hint">GitHub Pages などで開いているときは、Cloudflare Workers に置いた中継（<code>worker/README.md</code>）の URL と合い言葉を入れます。空なら同じサーバー（<code>npm start</code>）の <code>/api</code> を使います。保存先はこのブラウザだけです。</p>
+                        <label class="relay-field">中継サーバーの URL
+                            <input type="url" id="priceRelayUrl" placeholder="https://edh-price-relay.xxxx.workers.dev" autocomplete="off" spellcheck="false">
+                        </label>
+                        <label class="relay-field">合い言葉
+                            <input type="password" id="priceRelayToken" autocomplete="off">
+                        </label>
+                        <p class="hint no-margin" id="priceRelayState"></p>
+                    </details>
                 </div>
 
                 <div class="notice" role="note">
