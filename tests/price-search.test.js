@@ -6,8 +6,9 @@ const { loadApp } = require('./helpers/load-app');
 const app = loadApp(['core', 'price-search']);
 const {
     parsePriceCardLines, applyPriceFilters, fillCheapest, computePricePlan,
-    priceSummaryRows, priceTableText, priceStateRank, sortPriceOffers, priceShopHomeFrom, priceAgeText
-} = app('parsePriceCardLines', 'applyPriceFilters', 'fillCheapest', 'computePricePlan',
+    priceSummaryRows, priceTableText, priceStateRank, sortPriceOffers, priceShopHomeFrom, priceAgeText,
+    priceCardLimitError, PRICE_MAX_CARDS, PRICE_MAX_QTY
+} = app('parsePriceCardLines', 'applyPriceFilters', 'fillCheapest', 'computePricePlan', 'priceCardLimitError', 'PRICE_MAX_CARDS', 'PRICE_MAX_QTY',
     'priceSummaryRows', 'priceTableText', 'priceStateRank', 'sortPriceOffers', 'priceShopHomeFrom', 'priceAgeText');
 
 // 出品を短く書くための補助
@@ -16,7 +17,7 @@ const entry = (name, qty, offers) => ({ req: { name, qty }, data: { total: offer
 // vm の中で作られた配列・オブジェクトは deepEqual で直接比べられないので、素の値に戻す
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-test('入力の解釈: 枚数の書き方と # 行、同名の合算', () => {
+test('入力の解釈: 枚数の書き方と # 行、同名の重複は枚数の大きいほうにまとめる', () => {
     const text = [
         '4 稲妻',
         'Counterspell x2',
@@ -29,13 +30,37 @@ test('入力の解釈: 枚数の書き方と # 行、同名の合算', () => {
         'Ponder 2'
     ].join('\n');
     assert.deepEqual(plain(parsePriceCardLines(text)), [
-        { name: '稲妻', qty: 5 },
+        { name: '稲妻', qty: 4 },
         { name: 'Counterspell', qty: 2 },
         { name: '思考囲い', qty: 1 },
         { name: 'Brainstorm', qty: 3 },
         { name: 'Ponder', qty: 2 }
     ]);
     assert.deepEqual(plain(parsePriceCardLines('')), []);
+    // 大文字小文字の違いは同じカード。枚数なしの行を重ねても 1 枚のまま
+    assert.deepEqual(plain(parsePriceCardLines('Counterspell\ncounterspell\nCOUNTERSPELL')), [{ name: 'Counterspell', qty: 1 }]);
+});
+
+test('入力の解釈: 枚数は 4 枚までに丸める（0 は 1 枚）', () => {
+    assert.equal(PRICE_MAX_QTY, 4);
+    assert.deepEqual(plain(parsePriceCardLines('10 Forest\nSol Ring x4\n0 Ponder\n稲妻 ×99')), [
+        { name: 'Forest', qty: 4 },
+        { name: 'Sol Ring', qty: 4 },
+        { name: 'Ponder', qty: 1 },
+        { name: '稲妻', qty: 4 }
+    ]);
+});
+
+test('priceCardLimitError: 120 種までは通し、超えたら種類数を添えて断る', () => {
+    assert.equal(PRICE_MAX_CARDS, 120);
+    // 末尾の数字は枚数と読まれるので、名前に空白と数字を続けない
+    const lines = n => Array.from({ length: n }, (_, i) => 'Card' + i).join('\n');
+    assert.equal(priceCardLimitError(parsePriceCardLines(lines(120))), '');
+    // 同じカードを何枚書いても 1 種なので、枚数ではなく種類で数える
+    assert.equal(priceCardLimitError(parsePriceCardLines('4 稲妻\n稲妻 x200')), '');
+    const err = priceCardLimitError(parsePriceCardLines(lines(121)));
+    assert.match(err, /120 種まで/);
+    assert.match(err, /121 種/);
 });
 
 test('絞り込み: FOIL・プレイド・限定仕様・価格なしを除く', () => {
@@ -73,6 +98,40 @@ test('computePricePlan: バラ買いの合計と、1 店にまとめる場合', 
     assert.match(plan.verdict.text, /ドラスタ で 540 円（\+40 円）/);
     // 次点: 稲妻は晴れる屋以外（ドラスタ）で 2 枚そろえると +40
     assert.equal(entries[0].runnerUp.diff, 40);
+});
+
+test('computePricePlan: 購入対象から外したカードは金額・店・比較に入れないが、最安は書いておく', () => {
+    const entries = [
+        entry('稲妻', 2, [offer('晴れる屋', 100, { stock: 4 }), offer('ドラスタ', 120, { stock: 4 })]),
+        Object.assign(entry('対抗呪文', 1, [offer('晴れる屋', 500), offer('ドラスタ', 300)]), { excluded: true })
+    ];
+    const plan = computePricePlan(entries);
+    assert.equal(plan.excluded, 1);
+    assert.equal(plan.cardsCount, 1);
+    assert.equal(plan.valid.length, 1);
+    assert.equal(plan.split.total, 200);
+    assert.deepEqual(plain(plan.plan.shopsUsed.map(s => s.shop)), ['晴れる屋']);
+    // ショップ比較も対象のカードだけで判定する（対抗呪文を持たない店でも「全て揃う」）
+    assert.deepEqual(plain(plan.shops.map(s => [s.shop, s.total, s.complete])), [['晴れる屋', 200, true], ['ドラスタ', 240, true]]);
+    assert.match(plan.verdict.text, /購入対象から外した 1 種は金額に含みません/);
+    // 外したカードにも最安を書いておく（表で灰色のまま金額を見せる）
+    assert.equal(entries[1].bestFill.total, 300);
+    const rows = priceSummaryRows(entries);
+    assert.deepEqual(plain(rows.map(r => r.excluded)), [false, true]);
+    // 全部外すと警告
+    entries[0].excluded = true;
+    const none = computePricePlan(entries);
+    assert.equal(none.verdict.kind, 'warn');
+    assert.equal(none.split.total, 0);
+    assert.match(none.verdict.text, /すべてのカードを購入対象から外しています/);
+    // 表データ: 購入対象の列と、合計は対象のカードだけ
+    entries[0].excluded = false;
+    const text = priceTableText(priceSummaryRows(entries), computePricePlan(entries), '\t');
+    const lines = text.split('\n');
+    assert.match(lines[0], /購入対象$/);
+    assert.match(lines[1], /○$/);
+    assert.match(lines[2], /対象外$/);
+    assert.match(lines[3], /^合計（送料別）\t\t\t2\t\t200\t/);
 });
 
 test('computePricePlan: 同額なら店数が少なくなる組み合わせを選ぶ', () => {

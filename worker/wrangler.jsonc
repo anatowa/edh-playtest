@@ -1,0 +1,24 @@
+// Cloudflare Workers の設定。手で書き換えるのは ALLOWED_ORIGINS（許可する公開サイトの URL）と、必要ならレート制限の値だけ。
+// 合言葉（PRICE_TOKEN）はここには書かず、`npm run secret` で登録する。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "edh-price-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2025-10-01",
+  "observability": { "enabled": true },
+  // 公開 URL は workers.dev だけにし、バージョンごとのプレビュー URL は作らない（入口を増やさない）
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    // 中継を使ってよいページの発信元（カンマ区切り）。公開サイトと、手元の npm start の画面（接続先を「合言葉つきの中継」に切り替えて使うため）。
+    // 合言葉が別に要るので、手元の URL を足しても合言葉を知らない人は使えない。
+    // 手元で `npm run dev` するときは .dev.vars の ALLOWED_ORIGINS がこれを上書きする（.dev.vars.example を参照）
+    "ALLOWED_ORIGINS": "https://anatowa.github.io,http://127.0.0.1:8765,http://localhost:8765"
+  },
+  // レート制限。合言葉が漏れても無料枠と WONDER への負荷が守られる量にしておく。
+  // 画面はカード間に 2 秒空けるので、1 人が普通に使う分は 1 分に 30 件ほど。period は 10 か 60 秒だけ指定できる
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 40, "period": 60 } },
+    { "name": "RATE_LIMITER_GLOBAL", "namespace_id": "1002", "simple": { "limit": 300, "period": 60 } }
+  ]
+}

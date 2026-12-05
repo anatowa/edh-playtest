@@ -1,2 +1,5 @@
 # 作業環境ごとの設定（ブラウザプレビュー用のサーバー設定など）
 .claude/
+worker/node_modules/
+worker/.wrangler/
+worker/.dev.vars

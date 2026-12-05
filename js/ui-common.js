@@ -18,6 +18,7 @@ function openDialog(opts) {
     const okBtn = document.getElementById('dialogOkBtn');
     dialogHasInput = opts.input === true;
     input.style.display = dialogHasInput ? 'block' : 'none';
+    input.type = opts.inputType === 'password' ? 'password' : 'text'; // 合言葉の入力は伏せ字にする
     input.value = opts.defaultValue !== undefined ? String(opts.defaultValue) : '';
     okBtn.innerText = opts.okLabel || 'OK';
     document.getElementById('dialogCancelBtn').innerText = opts.cancelLabel || 'キャンセル';

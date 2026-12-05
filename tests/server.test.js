@@ -2,7 +2,7 @@
 // （require しても listen はしない。実際の WONDER には接続しない）
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseResultPage, buildUpstreamUrl, parseSearchQuery, decodeEntities } = require('../server.js');
+const { parseResultPage, parseFailure, buildUpstreamUrl, parseSearchQuery, decodeEntities } = require('../server.js');
 
 // WONDER のショップ価格サーチ（mode=shop）1 行分の HTML を組み立てる
 function row(cls, o) {
@@ -74,6 +74,15 @@ test('parseResultPage: 該当なしのページ', () => {
     const r = parseResultPage('<html><body><p>データがありません</p></body></html>');
     assert.equal(r.total, 0);
     assert.deepEqual(r.rows, []);
+});
+
+test('parseFailure: 件数があるのに出品を取り出せなければ解析失敗、それ以外は問題なし', () => {
+    assert.equal(parseFailure(parseResultPage(page), 1), '', '読めたページは問題なし');
+    assert.equal(parseFailure({ total: 0, rows: [] }, 1), '', '該当なしは失敗ではない');
+    const broken = parseFailure(parseResultPage('<html><body><h1>57件のデータがヒットしました</h1><table><tr class="x"><td>構造が変わった</td></tr></table></body></html>'), 1);
+    assert.match(broken, /読めませんでした/);
+    assert.match(broken, /57 件/);
+    assert.match(parseFailure({ total: 300, rows: [] }, 3), /3 ページ目/);
 });
 
 test('decodeEntities: 数値参照と名前付き参照', () => {

@@ -10,8 +10,13 @@ const PRICE_LS = {
     cards: 'edh_price_cards',
     options: 'edh_price_options',
     results: 'edh_price_results',
-    images: 'edh_price_images_v1'
+    images: 'edh_price_images_v1',
+    relay: 'edh_price_relay' // 合言葉つきの中継サーバーの URL と合言葉
 };
+// 公開サイト用の中継（worker/）の URL。デプロイ後にここへ書いておくと、利用者は合言葉を入れるだけで済む。空なら画面の欄で指定する
+const PRICE_PUBLIC_RELAY = 'https://edh-price-relay.edh-lab.workers.dev';
+const PRICE_RELAY_INTERVAL_MS = 2000; // 中継サーバー経由のとき、カード間で空ける間隔（WONDER への負荷配慮を画面側でも守る）
+const PRICE_RELAY_LIMITED = '中継の利用が多すぎます。1 分ほど待ってからやり直してください';
 const PRICE_NO_SHIPPING = '<span class="tag note">送料は含みません</span>';
 const PRICE_OLD_MS = 6 * 60 * 60 * 1000; // 取得から 6 時間以上たった結果は目立たせる
 const PRICE_SAVE_ROWS = 60; // 結果を保存するときの 1 カードあたりの出品数（デッキ全体でも localStorage に収まるように）
@@ -26,6 +31,11 @@ const priceState = {
     direct: new Map(),      // WONDER の売り場リンク → ショップの直接 URL
     shopHome: new Map(),    // ショップ名 → ショップのトップページ URL
     linksPending: false,    // 直接 URL を取得中か
+    serverOk: null,         // WONDER を調べられる接続先があるか（手元の /api か合言葉つきの中継）。null は未確認
+    via: null,              // その接続先。'local'（同じサーバーの /api）か 'relay'（合言葉つきの中継）
+    mode: '',               // 利用者が選んだ接続先。'local' か 'relay'。'' は自動（手元があればそれ、無ければ中継）
+    relayProblem: '',       // 中継が使えない理由（合言葉が違う、など）。無ければ ''
+    serverCheck: null,      // いま走っている接続先の確認（Promise）。serverOk が null のあいだは、検索や売り場リンクの解決はこれを待つ
     fetchedAt: null,        // 表示中の結果を WONDER から取得した時刻
     resultCards: '',        // 表示中の結果を調べたときのカードリスト
     running: false
@@ -73,6 +83,158 @@ function writePriceOptions(o) {
 
 // ---------- 取得 ----------
 
+// 接続先に届かないときの例外。カードごとに繰り返さず、1 回で打ち切るための印
+function priceNoServerError(message) {
+    const e = new Error(message);
+    e.noServer = true;
+    return e;
+}
+
+// ---------- 接続先（同じサーバーの /api か、合言葉つきの中継か） ----------
+
+// 合言葉つきの中継（worker/）の URL と合言葉。URL は PRICE_PUBLIC_RELAY があればそれ（欄は隠れている）、無ければ欄の値
+function readPriceRelay() {
+    const rawUrl = PRICE_PUBLIC_RELAY || priceEl('priceRelayUrl').value.trim();
+    const url = rawUrl.replace(/\/+$/, '');
+    return { rawUrl, url: isPriceHttpUrl(url) ? url : '', token: priceEl('priceRelayToken').value };
+}
+
+function persistPriceRelay() {
+    try {
+        const r = { url: priceEl('priceRelayUrl').value.trim(), token: priceEl('priceRelayToken').value, mode: priceState.mode };
+        if (r.url || r.token || r.mode) localStorage.setItem(PRICE_LS.relay, JSON.stringify(r));
+        else localStorage.removeItem(PRICE_LS.relay);
+    } catch (e) { /* 保存できなくても動作には影響しない */ }
+}
+
+function restorePriceRelay() {
+    try {
+        const r = JSON.parse(localStorage.getItem(PRICE_LS.relay) || 'null');
+        if (r && typeof r === 'object') {
+            // 公開サイト用の URL が決まっていれば、以前に欄へ入れた URL（手元の wrangler dev など）は使わない。隠れた欄に残ると直せないため
+            priceEl('priceRelayUrl').value = PRICE_PUBLIC_RELAY ? '' : (r.url || '');
+            priceEl('priceRelayToken').value = r.token || '';
+            priceState.mode = (r.mode === 'local' || r.mode === 'relay') ? r.mode : '';
+        }
+    } catch (e) { /* 壊れていれば未設定のまま */ }
+    // 公開サイト用の URL が決まっていれば、URL 欄は出さない
+    if (PRICE_PUBLIC_RELAY) priceEl('priceRelayUrlField').classList.add('hidden');
+}
+
+// 中継の設定欄の下に、いまの状態を出す
+function renderPriceRelayState() {
+    const el = priceEl('priceRelayState');
+    if (!el) return;
+    const relay = readPriceRelay();
+    el.classList.toggle('bad', !!priceState.relayProblem);
+    if (priceState.via === 'local') el.textContent = '手元のサーバー（npm start）に接続しているので、中継は使いません';
+    else if (priceState.via === 'relay') el.textContent = '中継（' + priceHostOf(relay.url) + '）に接続しています';
+    else if (priceState.mode === 'local') el.textContent = '接続先で「合言葉つきの中継」を選ぶと使います';
+    else if (priceState.relayProblem) el.textContent = priceState.relayProblem;
+    else if (!relay.rawUrl) el.textContent = '中継の URL が未設定です';
+    else if (!relay.token) el.textContent = '合言葉を入れると WONDER を使えます';
+    else el.textContent = '';
+}
+
+// 中継に届かないときの案内。発信元が ALLOWED_ORIGINS に無い場合、中継は CORS ヘッダーを付けずに 403 を返すので
+// ブラウザからは接続失敗（状態を読めない）に見える。URL の間違いと区別できないため、両方を書く
+function priceRelayUnreachable(url) {
+    return '中継に接続できません。URL（' + priceHostOf(url) + '）が正しいか、このサイトが中継の ALLOWED_ORIGINS に入っているかを確認してください';
+}
+
+// 接続先に /api/resolve（空）を送って、届くかを確かめる。server.js と中継は外部に触れずに 200 の JSON を返す
+async function probePriceApi(base, token) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (base) headers['X-Price-Token'] = token;
+    try {
+        const res = await fetch(base + '/api/resolve', { method: 'POST', headers, body: '{"urls":[]}', cache: 'no-store' });
+        const isJson = /json/.test(res.headers.get('content-type') || '');
+        if (res.ok && isJson) return 'ok';
+        if (res.status === 401) return 'unauthorized';
+        if (res.status === 403) return 'forbidden';
+        if (res.status === 429) return 'limited';
+        return isJson ? 'error' : 'none';
+    } catch (e) {
+        return 'none';
+    }
+}
+
+// WONDER を調べられる接続先を探す。利用者が選んでいればそれだけを確かめ、自動なら手元の /api → 合言葉つきの中継（URL と合言葉が要る）の順。
+// 確認中は serverOk を null にし、その Promise を serverCheck に置く（検索や売り場リンクの解決は、これを待ってから接続先を見る）
+function probePriceServer() {
+    const check = probePriceServerNow();
+    priceState.serverCheck = check;
+    return check;
+}
+
+async function probePriceServerNow() {
+    priceState.serverOk = null;
+    priceState.via = null;
+    priceState.relayProblem = '';
+    const mode = priceState.mode;
+    if (mode !== 'relay' && await probePriceApi('', '') === 'ok') {
+        priceState.via = 'local';
+        priceState.serverOk = true;
+    } else if (mode === 'local') {
+        priceState.serverOk = false; // 手元を選んでいるときは中継に倒さない（状態の文言は applyPriceState で出す）
+    } else {
+        priceState.serverOk = false;
+        const relay = readPriceRelay();
+        if (relay.rawUrl && !relay.url) priceState.relayProblem = '中継の URL は http(s) で始まる形で入れてください';
+        else if (relay.url && relay.token) {
+            const r = await probePriceApi(relay.url, relay.token);
+            if (r === 'ok') { priceState.via = 'relay'; priceState.serverOk = true; }
+            else if (r === 'unauthorized') priceState.relayProblem = '合言葉が違います';
+            else if (r === 'forbidden') priceState.relayProblem = '中継がこのサイトからの利用を許可していません（ALLOWED_ORIGINS）';
+            else if (r === 'limited') priceState.relayProblem = PRICE_RELAY_LIMITED;
+            else if (r === 'error') priceState.relayProblem = '中継側でエラーが起きています。しばらくしてからやり直してください';
+            else priceState.relayProblem = priceRelayUnreachable(relay.url);
+        }
+    }
+    renderPriceRelayState();
+    return priceState.serverOk;
+}
+
+// 中継の欄を変えたとき: 保存して確かめ直す
+async function onPriceRelayChange() {
+    persistPriceRelay();
+    if (priceState.running) return;
+    await probePriceServer();
+    applyPriceState();
+}
+
+// /api/... への問い合わせ。合言葉つきの中継に接続しているときはそちらへ送り、合言葉を付ける
+async function priceApiFetch(path, init) {
+    const relay = priceState.via === 'relay' ? readPriceRelay() : null;
+    const opts = Object.assign({}, init || {});
+    opts.headers = Object.assign({}, (init && init.headers) || {});
+    if (relay) opts.headers['X-Price-Token'] = relay.token;
+    const base = relay ? relay.url : '';
+    let res;
+    try {
+        res = await fetch(base + path, opts);
+    } catch (e) {
+        throw priceNoServerError(relay ? priceRelayUnreachable(relay.url) : 'サーバーに接続できません。npm start で起動してください');
+    }
+    // 静的配信だけのサーバーでは /api が無く、JSON 以外（404 ページ）が返る。
+    // 中継では Cloudflare 自体が HTML のエラーページ（522 など）を返すこともあるので、状態も添える
+    if (!/json/.test(res.headers.get('content-type') || '')) {
+        if (!relay) throw priceNoServerError('価格調査には npm start で起動するサーバーか、合言葉つきの中継が必要です');
+        throw priceNoServerError('中継に届きません（HTTP ' + res.status + '、JSON が返りません）。URL を確認してください');
+    }
+    if (res.status === 401) throw priceNoServerError('中継の合言葉が違います');
+    if (res.status === 403) throw priceNoServerError('中継がこのサイトからの利用を許可していません（ALLOWED_ORIGINS）');
+    if (res.status === 429) {
+        // 残りのカードも全部 429 になるので打ち切る。接続先は生きているので、合言葉を聞き直す必要はない
+        const e = priceNoServerError(PRICE_RELAY_LIMITED);
+        e.retryLater = true;
+        throw e;
+    }
+    return res;
+}
+
+let priceLastFetchAt = 0;
+
 async function fetchPriceCard(name, opt, fresh) {
     const p = new URLSearchParams({ card: name });
     if (fresh) p.set('fresh', '1');
@@ -81,16 +243,14 @@ async function fetchPriceCard(name, opt, fresh) {
     if (opt.stateLt) p.set('state_lt', opt.stateLt);
     if (opt.stateEx) p.set('state_ex', '1');
     p.set('stock_only', opt.stockOnly ? '1' : '0');
-    let res;
-    try {
-        res = await fetch('/api/search?' + p.toString());
-    } catch (e) {
-        throw new Error('サーバーに接続できません。npm start で起動してください');
+    // 中継サーバーは要求ごとに別々に動くので、カード間の間隔はここで空ける（server.js は自分で直列化する）。
+    // 前の応答を受け取ってから 2 秒空ける（要求の開始基準だと、複数ページのカードの直後に間隔が詰まる）
+    if (priceState.via === 'relay') {
+        const wait = priceLastFetchAt + PRICE_RELAY_INTERVAL_MS - Date.now();
+        if (wait > 0) await sleep(wait);
     }
-    // 静的配信だけのサーバーでは /api/search が無く、JSON 以外（404 ページ）が返る
-    if (!/json/.test(res.headers.get('content-type') || '')) {
-        throw new Error('価格調査には npm start で起動するサーバーが必要です');
-    }
+    const res = await priceApiFetch('/api/search?' + p.toString());
+    priceLastFetchAt = Date.now(); // 届かなかった要求（接続失敗や 401）は WONDER に行っていないので、間隔の基準にしない
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
     return data;
@@ -148,10 +308,13 @@ async function resolvePriceLinks() {
     const todo = [...urls].filter(u => !priceState.direct.has(u));
     if (!todo.length) return;
 
+    // 接続先の確認中（起動直後など）は終わるのを待つ。接続先が無ければ売り場リンクはそのまま（WONDER のリンク）にする
+    while (priceState.serverOk === null && priceState.serverCheck) await priceState.serverCheck;
+    if (!priceState.serverOk) return;
     priceState.linksPending = true;
     renderPriceMatrix(p);
     try {
-        const res = await fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: todo }) });
+        const res = await priceApiFetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: todo }) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
         for (const [src, dst] of Object.entries(json.urls || {})) if (dst) priceState.direct.set(src, dst);
@@ -208,7 +371,7 @@ function renderPriceKpis(plan) {
 function renderPricePlan(p) {
     const { plan, split, shops } = p;
     const box = priceEl('priceTabPlan');
-    if (!p.valid.length) {
+    if (!p.valid.length && !p.excluded) {
         box.innerHTML = '<div class="panel"><div class="empty">価格を取得できたカードがありません。</div></div>';
         return;
     }
@@ -236,16 +399,19 @@ function renderPricePlan(p) {
         </div>`;
     }).join('');
 
-    // カード別の最安
+    // カード別の最安（外したカードも灰色で出す。合計は購入対象だけ）
     const rows = priceSummaryRows(priceState.entries);
+    const bought = rows.filter(r => !r.excluded);
     const statusTag = (r) => ({
         ok: '',
         partial: '<span class="tag ng">' + r.filled + '/' + r.qty + ' 枚のみ</span>',
         none: '<span class="tag ng">出品なし</span>',
         error: '<span class="tag err">エラー</span>'
     }[r.status]);
-    const cardRows = rows.map(r => `<tr>
-            <td class="wrap"><strong>${priceCardName(r.name)}</strong>${r.nameEn && r.nameEn !== r.name ? '<div class="muted small-note">' + escapeHtml(r.nameJa) + ' / ' + escapeHtml(r.nameEn) + '</div>' : ''} ${statusTag(r)}</td>
+    // 行の順番は priceState.entries と同じなので、トグルは添字でカードを指す
+    const cardRows = rows.map((r, idx) => `<tr class="${r.excluded ? 'excluded' : ''}">
+            <td class="buy-toggle"><label class="switch" title="${r.excluded ? '購入対象に戻す' : '購入対象から外す'}"><input type="checkbox" data-idx="${idx}" ${r.excluded ? '' : 'checked'} onchange="togglePriceExcluded(this)" aria-label="${escapeHtml(r.name)} を購入対象にする"><span class="track"></span></label></td>
+            <td class="wrap"><strong>${priceCardName(r.name)}</strong>${r.nameEn && r.nameEn !== r.name ? '<div class="muted small-note">' + escapeHtml(r.nameJa) + ' / ' + escapeHtml(r.nameEn) + '</div>' : ''} ${r.excluded ? '<span class="tag">対象外</span>' : statusTag(r)}</td>
             <td class="num">${r.qty}</td>
             <td class="num">${r.unit != null ? '<span class="price">' + formatYen(r.unit) + '</span>' : '<span class="muted">—</span>'}</td>
             <td class="num">${r.subtotal ? formatYen(r.subtotal) : '<span class="muted">—</span>'}</td>
@@ -272,7 +438,7 @@ function renderPricePlan(p) {
             <div>
                 <div class="k">各カードを最安の店で買った合計</div>
                 <div class="hero-total">${formatYen(split.total)}</div>
-                <div class="hero-sub">${plan.shopsUsed.length} 店 ・ ${split.filled} 枚 ${PRICE_NO_SHIPPING}</div>
+                <div class="hero-sub">${plan.shopsUsed.length} 店 ・ ${split.filled} 枚${p.excluded ? ' ・ ' + p.excluded + ' 種は対象外' : ''} ${PRICE_NO_SHIPPING}</div>
             </div>
             <p class="hero-note">送料を含めない比較では、カードごとに最安の店から買う「バラ買い」が常に最安になります。下の購入リストはその内訳です。同じ価格の出品が複数店にある場合は、店数が少なくなるようにまとめています。</p>
         </div>
@@ -287,15 +453,16 @@ function renderPricePlan(p) {
                 <h2>カード別の最安</h2>
                 <button type="button" class="secondary-btn small" id="priceCopyTsv">TSV をコピー</button>
                 <button type="button" class="secondary-btn small" id="priceDlCsv">CSV ダウンロード</button>
-                <p>「次点」は最安で使った店以外で必要枚数をそろえた場合との差額です。差が小さいカードは、他のカードと同じ店にまとめる候補になります。</p>
+                <p>「購入」のトグルを外すと、そのカードを金額・購入リスト・ショップ比較から除きます（表には灰色で残ります）。「次点」は最安で使った店以外で必要枚数をそろえた場合との差額です。差が小さいカードは、他のカードと同じ店にまとめる候補になります。</p>
+                ${p.excluded ? '<p class="excluded-note">' + p.excluded + ' 種を購入対象から外しています。<button type="button" class="link-btn" onclick="resetPriceExcluded()">すべて戻す</button></p>' : ''}
             </div>
             <div class="table-wrap"><table>
                 <thead><tr>
-                    <th>カード</th><th class="num">枚数</th><th class="num">最安単価</th><th class="num">小計</th>
+                    <th>購入</th><th>カード</th><th class="num">枚数</th><th class="num">最安単価</th><th class="num">小計</th>
                     <th>ショップ</th><th>セット / 言語 / 状態</th><th class="num">次点</th><th class="num">ヒット</th>
                 </tr></thead>
                 <tbody>${cardRows}</tbody>
-                <tfoot><tr><td colspan="3">合計（${rows.length} 種 ・ ${rows.reduce((n, r) => n + r.qty, 0)} 枚）</td><td class="num">${formatYen(split.total)}</td><td colspan="4" class="muted normal">商品代のみ ・ 送料は含みません</td></tr></tfoot>
+                <tfoot><tr><td colspan="4">合計（${bought.length} 種 ・ ${bought.reduce((n, r) => n + r.qty, 0)} 枚${p.excluded ? ' ・ ' + p.excluded + ' 種は対象外' : ''}）</td><td class="num">${formatYen(split.total)}</td><td colspan="4" class="muted normal">商品代のみ ・ 送料は含みません</td></tr></tfoot>
             </table></div>
         </div>
 
@@ -315,6 +482,25 @@ function renderPricePlan(p) {
         }
         setTimeout(() => { btn.textContent = 'TSV をコピー'; }, 1500);
     });
+}
+
+// 「購入」のトグル。外したカードは金額・購入リスト・ショップ比較から除き、保存にも残す
+function togglePriceExcluded(input) {
+    const idx = Number(input.dataset.idx);
+    const e = priceState.entries[idx];
+    if (!e) return;
+    e.excluded = !input.checked;
+    savePriceResults();
+    renderPriceAll();
+    // 描き直すとトグルが作り直されるので、キーボード操作のためにフォーカスを戻す（見えているタブの同じカードのトグルへ）
+    const again = document.querySelector('#priceResults .price-tab-panel:not(.hidden) .buy-toggle input[data-idx="' + idx + '"]');
+    if (again) again.focus();
+}
+
+function resetPriceExcluded() {
+    for (const e of priceState.entries) e.excluded = false;
+    savePriceResults();
+    renderPriceAll();
 }
 
 function downloadPriceCsv(rows, plan) {
@@ -352,17 +538,23 @@ function renderPriceMatrix(p) {
         </div>`;
 
     if (!valid.length || !cols.length) {
+        const why = !valid.length && p.excluded
+            ? 'すべてのカードを購入対象から外しています。<button type="button" class="link-btn" onclick="resetPriceExcluded()">すべて戻す</button>'
+            : completeOnly ? '全種をそろえられるショップはありません。' : '比較できる出品がありません。';
         box.innerHTML = '<div class="panel-head"><h2>ショップ比較</h2>' + PRICE_NO_SHIPPING + '</div>' + controls +
-            '<div class="empty">' + (completeOnly ? '全種をそろえられるショップはありません。' : '比較できる出品がありません。') + '</div>';
+            '<div class="empty">' + why + '</div>';
         bindPriceMatrixControls();
         return;
     }
 
     const head = cols.map((sh, i) => '<th class="num th-shop ' + (i === bestIdx ? 'col-best' : '') + '" title="' + escapeHtml(sh.shop) + '"><div class="th-shop-name">' + priceShopLink(sh.shop, sh.shopUrl) + '</div>' + (sh.complete ? '' : '<div class="th-sub warn">一部不足</div>') + '</th>').join('');
 
-    const body = valid.map(e => {
+    // 対象外のカードも灰色で出す（各店の金額はその場で計算する。shops は購入対象のカードだけで作ってあるため）
+    const listed = priceState.entries.filter(e => !e.error && (e.bestFill || e.excluded));
+    const body = listed.map(e => {
         const best = e.bestFill;
-        const fills = cols.map(sh => sh.fills.get(e.req.name));
+        const idx = priceState.entries.indexOf(e);
+        const fills = cols.map(sh => e.excluded ? fillCheapest(e.offers.filter(o => o.shop === sh.shop), e.req.qty) : sh.fills.get(e.req.name));
         const completes = fills.filter(f => f.complete).map(f => f.total);
         const rowMin = completes.length ? Math.min(...completes) : null;
         const cells = fills.map((f, i) => {
@@ -381,7 +573,8 @@ function renderPriceMatrix(p) {
         const bestCell = best.filled
             ? '<td class="num col-ref"><span class="price">' + formatYen(best.total) + '</span><div class="muted small-note">' + escapeHtml([...new Set(best.picks.map(pk => pk.offer.shop))].join('・')) + '</div></td>'
             : '<td class="cell-miss col-ref">—</td>';
-        return '<tr><td class="wrap"><strong>' + priceCardName(e.req.name) + '</strong> <span class="muted">×' + e.req.qty + '</span></td>' + bestCell + cells + '</tr>';
+        const toggle = '<label class="switch" title="' + (e.excluded ? '購入対象に戻す' : '購入対象から外す') + '"><input type="checkbox" data-idx="' + idx + '" ' + (e.excluded ? '' : 'checked') + ' onchange="togglePriceExcluded(this)" aria-label="' + escapeHtml(e.req.name) + ' を購入対象にする"><span class="track"></span></label>';
+        return '<tr class="' + (e.excluded ? 'excluded' : '') + '"><td class="wrap buy-toggle">' + toggle + '<strong>' + priceCardName(e.req.name) + '</strong> <span class="muted">×' + e.req.qty + '</span>' + (e.excluded ? ' <span class="tag">対象外</span>' : '') + '</td>' + bestCell + cells + '</tr>';
     }).join('');
 
     const foot = (label, refCell, fn) => '<tr><td>' + label + '</td><td class="num col-ref">' + refCell + '</td>' + cols.map((sh, i) => '<td class="num ' + (i === bestIdx ? 'col-best' : '') + '">' + fn(sh) + '</td>').join('') + '</tr>';
@@ -394,7 +587,8 @@ function renderPriceMatrix(p) {
         <div class="panel-head">
             <h2>ショップ比較</h2>
             ${PRICE_NO_SHIPPING}
-            <p>各ショップで必要枚数をそろえた場合の商品代です。左の「最安」はカードごとに最安の店で買った場合（バラ買い）で、送料を含めない比較ではこれが下限になります。列はカバーできる種類が多く合計が安い順、緑の枠はその行で最安の店、橙は在庫不足。ショップ名と価格のリンクは各ショップのサイトに直接飛びます。</p>
+            <p>各ショップで必要枚数をそろえた場合の商品代です。左の「最安」はカードごとに最安の店で買った場合（バラ買い）で、送料を含めない比較ではこれが下限になります。列はカバーできる種類が多く合計が安い順、緑の枠はその行で最安の店、橙は在庫不足。ショップ名と価格のリンクは各ショップのサイトに直接飛びます。カード名の左のトグルを外すと、そのカードを合計とカバーの判定から除きます（行は灰色で残ります）。</p>
+            ${p.excluded ? '<p class="excluded-note">' + p.excluded + ' 種を購入対象から外しています。<button type="button" class="link-btn" onclick="resetPriceExcluded()">すべて戻す</button></p>' : ''}
         </div>
         ${priceState.linksPending ? '<p class="muted link-pending"><span class="spinner small"></span> ショップへの直接リンクを取得しています…</p>' : ''}
         ${controls}
@@ -434,6 +628,7 @@ function renderPriceDetails() {
         const head = `<summary>
                 <h3>${priceCardTitle(e)}</h3>
                 <span class="qty">×${e.req.qty}</span>
+                ${e.excluded ? '<span class="tag">購入対象外</span>' : ''}
                 ${e.bestFill ? (e.bestFill.complete
                     ? '<span class="tag ok">最安 ' + formatYen(e.bestFill.total) + '</span>'
                     : '<span class="tag ng">' + e.bestFill.filled + '/' + e.req.qty + ' 枚のみ</span>') : ''}
@@ -710,12 +905,33 @@ async function runPriceSearch(opts) {
         status.classList.add('error');
         return;
     }
+    const limitError = priceCardLimitError(reqs);
+    if (limitError) {
+        status.textContent = limitError;
+        status.classList.add('error');
+        return;
+    }
     status.classList.remove('error');
     status.textContent = '';
+    // 接続先の確認中（起動直後など）なら、終わるのを待つ
+    while (priceState.serverOk === null && priceState.serverCheck) await priceState.serverCheck;
+    // 接続先が無ければ、合言葉をモーダルで聞く（以前届かなかっただけなら、起動し直した可能性があるので確かめ直す）。
+    // 「手元のサーバー」を選んでいるときは中継に倒さず、起動を促すだけ
+    if (!priceState.serverOk && !(await probePriceServer()) && !(await askPriceRelayTokenIfAllowed())) {
+        status.textContent = priceState.mode === 'local'
+            ? '手元のサーバー（npm start）に届きません。起動するか、接続先を「合言葉つきの中継」に切り替えてください'
+            : '価格調査には手元のサーバー（npm start）か、中継の合言葉が必要です';
+        status.classList.add('error');
+        return;
+    }
+    if (priceState.running) return; // 上で待っている間に別の検索が始まっていたら重ねない
 
     priceState.running = true;
+    let noServer = null; // 接続先に届かなくて打ち切ったときの例外
     try {
         priceState.opt = readPriceOptions();
+        // 調べ直しても、購入対象から外したカードはそのまま外しておく（カード名で引き継ぐ）
+        const excludedNames = new Set(priceState.entries.filter(e => e.excluded).map(e => e.req.name.toLowerCase()));
         priceState.entries = [];
         priceState.fetchedAt = Date.now();
         priceState.resultCards = priceEl('priceCards').value;
@@ -729,7 +945,7 @@ async function runPriceSearch(opts) {
             const req = reqs[i];
             priceEl('priceLoadingCurrent').textContent = req.name + ' を検索中（' + (i + 1) + ' / ' + reqs.length + '）';
             markPriceLoading(i, 'active', reqs.length);
-            const entry = { req, data: null, offers: [], error: null, sort: { key: 'price', dir: 1 } };
+            const entry = { req, data: null, offers: [], error: null, excluded: excludedNames.has(req.name.toLowerCase()), sort: { key: 'price', dir: 1 } };
             try {
                 entry.data = await fetchPriceCard(req.name, priceState.opt, fresh);
                 entry.offers = applyPriceFilters(entry.data.rows, priceState.opt);
@@ -737,9 +953,23 @@ async function runPriceSearch(opts) {
             } catch (e) {
                 entry.error = e.message;
                 markPriceLoading(i, 'fail', reqs.length);
+                if (e.noServer) noServer = e;
             }
             priceState.entries.push(entry);
             renderPriceAll();
+            // サーバーに届かないなら残りも全部失敗するので、ここで打ち切る
+            if (noServer) break;
+        }
+        if (noServer) {
+            status.textContent = noServer.message + '。WONDER の検索を中止しました';
+            status.classList.add('error');
+            // 利用が多すぎる（429）だけなら接続先は生きているので、待ってもらうだけ。届かないなら検索ボタンと同じ流れで合言葉を聞く
+            if (!noServer.retryLater) {
+                priceState.serverOk = false;
+                applyPriceState();
+                askPriceRelayTokenIfAllowed(noServer.message).catch(e => console.error('合言葉の入力に失敗:', e));
+            }
+            return;
         }
 
         priceEl('priceLoadingCurrent').textContent = '集計しています…';
@@ -791,7 +1021,7 @@ function savePriceResults() {
             if (data && Array.isArray(data.rows) && data.rows.length > PRICE_SAVE_ROWS) {
                 data = { ...data, rows: data.rows.slice(0, PRICE_SAVE_ROWS), savedRows: PRICE_SAVE_ROWS };
             }
-            return { req: e.req, data, error: e.error };
+            return { req: e.req, data, error: e.error, excluded: e.excluded || undefined };
         })
     };
     try {
@@ -822,6 +1052,7 @@ function restorePriceResults() {
             data: e.data,
             offers: e.data ? applyPriceFilters(e.data.rows, saved.opt) : [],
             error: e.error,
+            excluded: !!e.excluded,
             sort: { key: 'price', dir: 1 }
         }));
         renderPriceAll();
@@ -895,6 +1126,7 @@ function updatePriceLineCount() {
     const reqs = parsePriceCardLines(priceEl('priceCards').value);
     const total = reqs.reduce((n, r) => n + r.qty, 0);
     priceEl('priceLineCount').textContent = reqs.length ? reqs.length + ' 種 / ' + total + ' 枚' : '0 種';
+    priceEl('priceLineCount').classList.toggle('over', reqs.length > PRICE_MAX_CARDS);
 }
 
 // デッキ構築画面のメインデッキ（統率者を含む）をカードリストに入れる
@@ -910,6 +1142,94 @@ function fillPriceCardsFromDeck() {
 }
 
 // ---------- 起動 ----------
+
+// 起動時に接続先（手元の /api か合言葉つきの中継）を 1 回確かめる。
+// 空の /api/resolve は server.js も中継も外部に触れずに 200 の JSON を返すので、これで判定できる（静的配信では HTML の 404 か失敗）
+async function checkPriceServer() {
+    await probePriceServer();
+    applyPriceState();
+}
+
+// 合言葉をモーダルで聞き、中継に届いたら true。やめる（キャンセル）で false。
+// 届かなければ理由を添えてもう一度聞く。initialProblem は最初の表示に添える理由（検索中に届かなくなったときの文言など）
+async function askPriceRelayToken(initialProblem) {
+    if (!readPriceRelay().url) { await showPriceWonderUnavailable(); return false; }
+    let problem = initialProblem || priceState.relayProblem;
+    for (;;) {
+        const token = await openDialog({
+            title: '中継の合言葉',
+            message: '価格調査（WONDER のショップ価格）を使うには、中継の合言葉が要ります。中継を置いた人から聞いてください。合言葉はこのブラウザにだけ保存します。'
+                + (problem ? '\n\n' + problem : ''),
+            input: true,
+            inputType: 'password',
+            defaultValue: priceEl('priceRelayToken').value,
+            okLabel: '接続する',
+            cancelLabel: 'やめる'
+        });
+        if (token == null) { applyPriceState(); return false; }
+        if (!token.trim()) { problem = '合言葉が空です'; continue; }
+        priceEl('priceRelayToken').value = token;
+        persistPriceRelay();
+        if (await probePriceServer()) { applyPriceState(); return true; }
+        problem = priceState.relayProblem || '中継に接続できません';
+    }
+}
+
+// 「手元のサーバー」を選んでいるときは合言葉を聞かずに false（中継に倒さない）。それ以外は askPriceRelayToken
+async function askPriceRelayTokenIfAllowed(initialProblem) {
+    if (priceState.mode === 'local') { applyPriceState(); return false; }
+    return askPriceRelayToken(initialProblem);
+}
+
+// 接続先の切り替え（画面のラジオから）。保存して確かめ直し、中継を選んだのに届かなければ合言葉を聞く
+async function setPriceMode(mode) {
+    if (mode !== 'local' && mode !== 'relay') mode = '';
+    if (priceState.running) {
+        // 検索中は接続先を変えない（途中から別の接続先に送らない）
+        showToast('検索が終わってから切り替えてください', 'warn');
+        applyPriceState();
+        return;
+    }
+    priceState.mode = mode;
+    persistPriceRelay();
+    await probePriceServer();
+    applyPriceState();
+    if (mode === 'relay' && !priceState.serverOk) askPriceRelayToken().catch(e => console.error('合言葉の入力に失敗:', e));
+}
+
+// 中継の URL が無い（コードにも欄にも無い）のに検索したときの案内。OK で設定欄を開く
+async function showPriceWonderUnavailable() {
+    const enter = await openDialog({
+        title: '価格調査はいま使えません',
+        message: '価格調査（WONDER のショップ価格）は、手元の PC で npm start したときか、合言葉つきの中継（URL と合言葉）を設定したときに使えます。\n\n'
+            + '中継の URL と合言葉は、中継を置いた人から聞いてください。',
+        okLabel: '中継を設定する',
+        cancelLabel: '閉じる'
+    });
+    applyPriceState();
+    if (!enter) return;
+    priceEl('priceRelayGroup').open = true;
+    priceEl('priceLocalNotice').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    priceEl('priceRelayUrl').focus();
+}
+
+// 接続先の状態を案内に反映する
+function applyPriceState() {
+    const ok = !!priceState.serverOk;
+    const state = priceEl('priceLocalState');
+    if (state) {
+        if (ok && priceState.via === 'relay') state.textContent = '合言葉つきの中継に接続しています。WONDER のショップ価格を調べます。';
+        else if (ok) state.textContent = '手元のサーバー（npm start）に接続しています。WONDER のショップ価格を調べます。';
+        else if (priceState.mode === 'local') state.textContent = '手元のサーバー（npm start）に届きません。起動するか、接続先を「合言葉つきの中継」に切り替えてください。';
+        else if (priceState.mode === 'relay') state.textContent = '合言葉つきの中継にまだ接続していません。「価格を調べる」を押すと合言葉を入力できます。';
+        else state.textContent = 'いまは価格を調べられません。「価格を調べる」を押すと中継の合言葉を入力できます（手元で npm start しても使えます）。';
+    }
+    priceEl('priceLocalNotice').classList.toggle('noserver', !ok);
+    // 切り替えの表示: 選んでいればそれ、自動なら見つかった接続先（何も無ければ中継側。公開サイトには手元のサーバーが無いため）
+    const shown = priceState.mode || priceState.via || 'relay';
+    for (const r of document.querySelectorAll('#priceViaToggle input')) r.checked = (r.value === shown);
+    renderPriceRelayState();
+}
 
 function initPriceSearch() {
     const form = priceEl('priceForm');
@@ -933,5 +1253,10 @@ function initPriceSearch() {
 
     initPricePopover();
     restorePriceInput();
+    restorePriceRelay();
+    priceEl('priceRelayUrl').addEventListener('change', onPriceRelayChange);
+    priceEl('priceRelayToken').addEventListener('change', onPriceRelayChange);
+    // 復元した結果の売り場リンクを解決するには接続先が要るので、確認を先に始める（restorePriceResults が serverCheck を待つ）
+    checkPriceServer();
     restorePriceResults();
 }

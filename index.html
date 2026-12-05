@@ -292,9 +292,56 @@
         </div>
     </div>
 
-    <!-- 3. 価格調査画面（WONDER のショップ価格サーチ。server.js の中継が必要） -->
+    <!-- 3. 価格調査画面（WONDER のショップ価格サーチ。手元の server.js か合言葉つきの中継（worker/）が必要） -->
     <div class="view-container" id="viewPrice">
         <div class="price-page">
+            <!-- 価格調査の接続先（手元の npm start か、合言葉つきの中継）の切り替えと案内、合言葉の入力欄 -->
+            <section class="panel local-notice" id="priceLocalNotice">
+                <!-- 接続先の切り替え。選んだ値は localStorage（edh_price_relay の mode）に保存する -->
+                <div class="via-row">
+                    <span class="via-label">接続先</span>
+                    <div class="segmented" id="priceViaToggle">
+                        <label><input type="radio" name="priceVia" value="local" onchange="setPriceMode(this.value)"><span>手元のサーバー</span></label>
+                        <label><input type="radio" name="priceVia" value="relay" onchange="setPriceMode(this.value)"><span>合言葉つきの中継</span></label>
+                    </div>
+                </div>
+                <p class="state" id="priceLocalState"></p>
+                <!-- 使える条件と注意。中継（worker/）のレート制限や保存先と食い違わないように保つ -->
+                <details id="priceNotes">
+                    <summary>価格調査が使える条件と注意</summary>
+                    <ul class="notes">
+                        <li>価格調査（WONDER のショップ価格）は、手元の PC で <code>npm start</code> したときか、合言葉つきの中継に接続したときだけ使えます。WONDER は API を公開しておらず、検索結果を不特定多数に提供するには管理者の承諾が要るため、限られた人だけで使います。</li>
+                        <li>接続先は上の切り替えで選びます。何も選んでいなければ、手元のサーバーがあればそれを、無ければ中継を使います。中継の合言葉は「価格を調べる」を押したときに聞かれ、一度入れればこのブラウザに保存されます。</li>
+                        <li>検索は「価格を調べる」を押したときだけ行い、自動で繰り返さないでください。一度に調べられるのは 120 種まで（100 枚のデッキと検討中の 20 枚を想定）で、カード 1 種ごとに 2 秒以上空けるので、デッキ 1 つで数分かかります。</li>
+                        <li>中継には上限があります（同じ回線から 1 分に 40 件、全体で 1 分に 300 件）。「利用が多すぎます」と出たら 1 分ほど待ってください。</li>
+                        <li>合言葉は他の人に渡さず、共用の PC では入れないでください。合言葉、カードリスト、前回の結果はこのブラウザにだけ保存されます。</li>
+                        <li>価格は WONDER に載っている時点のもので、送料は含みません。</li>
+                        <li>WONDER のページの構造が変わると「WONDER のページを読めませんでした」と出ます。そのときは作者に知らせてください。WONDER（Wisdom Guild）から申し入れがあれば、この機能は止めます。</li>
+                        <li>手元で動かす手順
+                            <ol class="steps">
+                                <li>Node.js（18 以上）を入れる</li>
+                                <li><code>git clone https://github.com/anatowa/edh-playtest.git</code> でこのツールを取得する</li>
+                                <li>取得したフォルダで <code>npm start</code> を実行する</li>
+                                <li>ブラウザで <code>http://127.0.0.1:8765/index.html</code> を開く</li>
+                            </ol>
+                        </li>
+                    </ul>
+                </details>
+                <!-- 合言葉つきの中継（Cloudflare Workers）。URL と合言葉はこのブラウザの localStorage にだけ保存する -->
+                <details class="relay" id="priceRelayGroup">
+                    <summary>合言葉つきの中継を使う</summary>
+                    <p class="hint">手元で npm start していなくても、Cloudflare Workers に置いた合言葉つきの中継（<code>worker/README.md</code>）があれば WONDER を使えます。合言葉は中継を置いた人から聞いてください。保存先はこのブラウザだけです。</p>
+                    <label class="relay-field" id="priceRelayUrlField">中継サーバーの URL
+                        <!-- type="url" にするとブラウザの検証が閉じた details の中で送信を黙って止めるので、検証は JS 側で行う -->
+                        <input type="text" inputmode="url" id="priceRelayUrl" placeholder="https://edh-price-relay.xxxx.workers.dev" autocomplete="off" spellcheck="false">
+                    </label>
+                    <label class="relay-field">合言葉
+                        <input type="password" id="priceRelayToken" autocomplete="off">
+                    </label>
+                    <p class="hint no-margin" id="priceRelayState"></p>
+                </details>
+            </section>
+
             <form id="priceForm" class="panel search-panel">
                 <div class="search-grid">
                     <div class="col-input">
@@ -303,7 +350,7 @@
                             <span class="pill" id="priceLineCount">0 種</span>
                         </div>
                         <textarea id="priceCards" rows="9" spellcheck="false" placeholder="4 稲妻&#10;Counterspell x2&#10;思考囲い&#10;# 先頭が # の行は無視されます"></textarea>
-                        <p class="hint">1 行に 1 枚。「4 稲妻」「Counterspell x2」のように枚数を指定できます。日本語名・英語名どちらでも可（完全一致）。</p>
+                        <p class="hint">1 行に 1 枚。「4 稲妻」「Counterspell x2」のように枚数を指定できます。日本語名・英語名どちらでも可（完全一致）。枚数は 1 種につき 4 枚までで、同じカードが複数行にあれば 1 つにまとめます（枚数は大きいほう）。一度に調べられるのは 120 種までです。</p>
                         <div class="input-actions">
                             <button type="button" class="secondary-btn small" id="priceFromDeck" title="デッキ構築画面のメインデッキをカードリストに入れます">📋 デッキリストを読み込む</button>
                             <button type="button" class="secondary-btn small" id="priceClear">クリア</button>

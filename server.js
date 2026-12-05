@@ -9,21 +9,18 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+// HTML の解析と URL の組み立ては worker/ と共有する
+const wonder = require('./lib/wonder.js');
+const { parseResultPage, parseFailure, buildUpstreamUrl, parseSearchQuery, clampMaxPages, pickResolveTargets, resolveRedirect, PAGE_LIMIT } = wonder;
 
 const PORT = Number(process.env.PORT) || 8765;
 const PUBLIC_DIR = __dirname;
-const UPSTREAM = 'https://wonder.wisdom-guild.net/search.php';
 const USER_AGENT = 'edh-playtest-local-tool/0.1 (personal use)';
 
 // WONDER への負荷配慮: 問い合わせは 2 秒以上間隔を空けて直列に送り、同じ検索は 10 分キャッシュする
 const MIN_INTERVAL_MS = 2000;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const UPSTREAM_TIMEOUT_MS = 20000; // 応答が無いまま直列キューを止めないため
-const PAGE_LIMIT = 100;
-const MAX_PAGES = 5;
-
-const LANGS = new Set(['ENG', 'JPN', 'ITA', 'FRA', 'GER', 'CHI', 'ZHO', 'KOR', 'SPA', 'POR', 'RUS', 'UNKNOWN']);
-const STATES = new Set(['GM', 'MT', 'NM', 'EX', 'VG', 'GD', 'PR']);
 
 const MIME = {
     '.html': 'text/html; charset=utf-8',
@@ -74,136 +71,25 @@ function fetchUpstream(url, opts) {
     return task;
 }
 
-// ---------- HTML 解析 ----------
-
-function decodeEntities(s) {
-    return s
-        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-        .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-        .replace(/&quot;/g, '"')
-        .replace(/&#039;|&apos;/g, '\'')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&amp;/g, '&');
-}
-
-function stripTags(s) {
-    return decodeEntities(s.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
-}
-
-function attr(html, re) {
-    const m = html.match(re);
-    return m ? decodeEntities(m[1]) : '';
-}
-
-// ブラウザで href に使う URL は http(s) だけにする（javascript: などは捨てる）
-function httpUrlOnly(url) {
-    try {
-        const u = new URL(url);
-        return (u.protocol === 'http:' || u.protocol === 'https:') ? u.toString() : '';
-    } catch (e) {
-        return '';
-    }
-}
-
-// WONDER のショップ価格サーチ（mode=shop）の結果ページを出品の配列に変換する
-function parseResultPage(html) {
-    const result = { total: 0, rows: [] };
-    const h1 = html.match(/<h1>\s*([\d,]+)\s*件のデータがヒットしました/);
-    if (h1) result.total = Number(h1[1].replace(/,/g, ''));
-
-    const trRe = /<tr class="col[12]">([\s\S]*?)<\/tr>/g;
-    let m;
-    while ((m = trRe.exec(html))) {
-        const tds = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(x => x[1]);
-        if (tds.length < 10) continue;
-
-        const head = tds[0];
-        const shopUrl = httpUrlOnly(attr(head, /class="shopname"><a href="([^"]+)"/));
-        const shopName = stripTags(attr(head, /class="shopname">([\s\S]*?)<\/span>/) || '');
-        const cardUrl = httpUrlOnly(attr(head, /class="cardname"><a href="([^"]+)"/));
-        const cardLabel = stripTags(attr(head, /class="cardname">([\s\S]*?)<\/span>/) || '');
-        // 「日本語名/英語名」を単独の '/' で分ける（分割カードの '//' は区切りではない）
-        const parts = cardLabel.split(/(?<!\/)\/(?!\/)/);
-        const nameJa = parts.length === 2 ? parts[0] : '';
-        const nameEn = parts.length === 2 ? parts[1] : cardLabel;
-
-        const priceText = stripTags(tds[1]).replace(/[^\d]/g, '');
-        const stockText = stripTags(tds[4]);
-        const stockNum = stockText.match(/(\d+)/);
-        const icons = [...tds[5].matchAll(/title="([^"]*)"/g)].map(x => decodeEntities(x[1]));
-
-        result.rows.push({
-            shop: shopName,
-            shopId: (shopUrl.match(/\/shop\/(\d+)\//) || [])[1] || '',
-            shopUrl,
-            cardUrl,
-            nameJa,
-            nameEn,
-            price: priceText ? Number(priceText) : null,
-            set: stripTags(tds[2]),
-            lang: stripTags(tds[3]),
-            stock: stockNum ? Number(stockNum[1]) : 0,
-            stockText,
-            foil: icons.includes('FOIL'),
-            played: icons.includes('プレイド'),
-            special: icons.includes('限定仕様'),
-            icons,
-            state: stripTags(tds[6]),
-            buyUrl: httpUrlOnly(attr(tds[7], /href="([^"]+)"/)),
-            updatedAt: stripTags(tds[8]),
-            checkedAt: stripTags(tds[9])
-        });
-    }
-    return result;
-}
-
 // ---------- API: /api/search ----------
-
-function buildUpstreamUrl(q, page) {
-    const p = new URLSearchParams();
-    p.set('mode', 'shop');
-    p.set('card', q.card);
-    for (const l of q.langs) p.append('lang[]', l);
-    if (q.stateGt) p.set('state_gt', q.stateGt);
-    if (q.stateLt) p.set('state_lt', q.stateLt);
-    if (q.stateEx) p.set('state_ex', '1');
-    if (q.stockOnly) p.set('stock_gt', '1');
-    p.set('sort', 'price');
-    p.set('sort_op', 'asc');
-    p.set('limit', String(PAGE_LIMIT));
-    p.set('page', String(page));
-    return UPSTREAM + '?' + p.toString();
-}
-
-// クエリ文字列を検証して検索条件にする（不正な値は捨てる）
-function parseSearchQuery(sp) {
-    return {
-        card: (sp.get('card') || '').trim(),
-        langs: (sp.get('lang') || '').split(',').map(s => s.trim()).filter(s => LANGS.has(s)),
-        stateGt: STATES.has(sp.get('state_gt')) ? sp.get('state_gt') : '',
-        stateLt: STATES.has(sp.get('state_lt')) ? sp.get('state_lt') : '',
-        stateEx: sp.get('state_ex') === '1',
-        stockOnly: sp.get('stock_only') !== '0'
-    };
-}
 
 async function handleSearch(url, res) {
     const sp = url.searchParams;
     const q = parseSearchQuery(sp);
     if (!q.card) return sendJson(res, 400, { error: 'card is required' });
 
-    const maxPages = Math.min(MAX_PAGES, Math.max(1, Number(sp.get('max_pages')) || MAX_PAGES));
+    const maxPages = clampMaxPages(sp.get('max_pages'));
     const fresh = sp.get('fresh') === '1'; // キャッシュを使わず取得し直す
 
     try {
         const first = parseResultPage(await fetchUpstream(buildUpstreamUrl(q, 1), { fresh }));
+        if (parseFailure(first, 1)) throw new Error(parseFailure(first, 1));
         const rows = first.rows;
         const totalPages = Math.ceil(first.total / PAGE_LIMIT);
         const pagesToFetch = Math.min(totalPages, maxPages);
         for (let page = 2; page <= pagesToFetch; page++) {
             const more = parseResultPage(await fetchUpstream(buildUpstreamUrl(q, page), { fresh }));
+            if (parseFailure(more, page)) throw new Error(parseFailure(more, page));
             rows.push(...more.rows);
         }
         sendJson(res, 200, {
@@ -225,34 +111,13 @@ async function handleSearch(url, res) {
 // ショップのページへ直接リンクできるよう、リダイレクト先を辿って返す。
 // ショップのサイト自体には触れず、リダイレクトの Location を読むだけ。
 
-const REDIRECT_HOST = 'link.cloud-strix.com';
-const RESOLVE_MAX_HOPS = 6;
 const RESOLVE_CONCURRENCY = 4;
 const RESOLVE_MAX_URLS = 300;
 const resolveCache = new Map();
 
 async function resolveOne(src) {
     if (resolveCache.has(src)) return resolveCache.get(src);
-    let cur = src;
-    let result = null;
-    try {
-        for (let hop = 0; hop < RESOLVE_MAX_HOPS; hop++) {
-            const r = await fetch(cur, {
-                method: 'GET',
-                redirect: 'manual',
-                headers: { 'User-Agent': USER_AGENT },
-                signal: AbortSignal.timeout(10000)
-            });
-            const loc = r.headers.get('location');
-            try { if (r.body) await r.body.cancel(); } catch (e) { /* 読み捨てに失敗しても続ける */ }
-            if (r.status < 300 || r.status >= 400 || !loc) break;
-            const next = new URL(loc, cur);
-            if (next.hostname !== REDIRECT_HOST) { result = httpUrlOnly(next.toString()) || null; break; }
-            cur = next.toString();
-        }
-    } catch (e) {
-        result = null;
-    }
+    const result = await resolveRedirect(src, fetch, { userAgent: USER_AGENT });
     if (result) resolveCache.set(src, result);
     return result;
 }
@@ -274,10 +139,8 @@ async function handleResolve(req, res) {
     }
     let urls;
     try { urls = JSON.parse(body).urls; } catch (e) { return sendJson(res, 400, { error: 'invalid json' }); }
-    if (!Array.isArray(urls)) return sendJson(res, 400, { error: 'urls must be an array' });
-    const targets = [...new Set(urls.filter(u => {
-        try { return new URL(u).hostname === REDIRECT_HOST; } catch (e) { return false; }
-    }))].slice(0, RESOLVE_MAX_URLS);
+    const targets = pickResolveTargets(urls, RESOLVE_MAX_URLS);
+    if (!targets) return sendJson(res, 400, { error: 'urls must be an array' });
 
     const out = {};
     let i = 0;
@@ -359,5 +222,5 @@ if (require.main === module) {
     });
 }
 
-// テストから HTML 解析と URL 組み立てを確認できるようにする
-module.exports = { parseResultPage, buildUpstreamUrl, parseSearchQuery, decodeEntities, stripTags, httpUrlOnly, createServer };
+// テストから確認できるようにする（解析関数は lib/wonder.js のものをそのまま出す）
+module.exports = { ...wonder, createServer };
