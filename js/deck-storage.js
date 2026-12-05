@@ -29,6 +29,13 @@ function initDecksStorage() {
     loadCurrentDeckIntoTextarea();
 }
 
+// デッキ一覧を localStorage に書く。共有 URL で開いたデッキの表示中は書かない
+// （他人のデッキを、見ただけで自分の保存データに混ぜないため）
+function persistDecksData() {
+    if (sharedDeckViewActive) return;
+    localStorage.setItem('edh_decks_data', JSON.stringify(decksData));
+}
+
 function saveDecksToStorage() {
     const deckInput = document.getElementById('deckInput');
     const candidateInput = document.getElementById('candidateInput');
@@ -68,7 +75,7 @@ function saveDecksToStorage() {
         (masterDeck || []).forEach(saveCardCustom);
         (candidateDeck || []).forEach(saveCardCustom);
     }
-    localStorage.setItem('edh_decks_data', JSON.stringify(decksData));
+    persistDecksData();
 }
 
 function updateDeckSelectorOptions(selectId = currentDeckId) {
@@ -152,7 +159,7 @@ async function deleteCurrentDeck() {
     delete decksData[currentDeckId];
     const remainingIds = Object.keys(decksData);
     currentDeckId = remainingIds[0];
-    localStorage.setItem('edh_decks_data', JSON.stringify(decksData));
+    persistDecksData();
     updateDeckSelectorOptions(currentDeckId);
     loadCurrentDeckIntoTextarea();
     loadDeckData({ silent: true });

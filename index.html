@@ -33,6 +33,7 @@
                         <select id="deckSelector" onchange="switchSelectedDeck()" title="デッキを切り替える"></select>
                         <button class="icon-btn" onclick="createNewDeck()" title="新規デッキ">➕</button>
                         <button class="icon-btn" onclick="renameCurrentDeck()" title="名前変更">✏️</button>
+                        <button class="icon-btn" onclick="copyDeckShareUrl()" title="このデッキの共有 URL をコピー">🔗</button>
                         <button class="icon-btn" onclick="deleteCurrentDeck()" title="このデッキを削除">🗑️</button>
                     </div>
                     <div class="btn-row">
@@ -87,6 +88,14 @@
         </div>
 
         <div class="builder-main">
+            <div class="shared-deck-bar" id="sharedDeckBar" style="display:none;">
+                <div class="shared-deck-title">
+                    <span class="shared-deck-label">共有デッキ</span>
+                    <h1 class="shared-deck-name" id="sharedDeckName"></h1>
+                </div>
+                <button class="primary-btn" onclick="copySharedDeckList()" title="メインデッキのリストをクリップボードにコピー">📋 デッキリストをコピー</button>
+                <button class="secondary-btn" onclick="closeSharedDeckView()" title="共有デッキの表示をやめて、自分のデッキの画面に戻ります">自分のデッキを開く</button>
+            </div>
             <div class="filter-card" id="filterCard" style="display:none;">
                 <div class="deck-stats-panel" id="deckStatsPanel" style="display:none;">
                     <button class="viewer-open-btn" id="viewerOpenBtn" style="display:none;" onclick="openBuilderViewer()" title="表示中のカードを拡大して1枚ずつ見ます（← → キーやスワイプで移動）">🔍 1枚ずつ見る</button>
@@ -626,6 +635,7 @@
     <script src="js/ui-common.js"></script>
     <script src="js/card-viewer.js"></script>
     <script src="js/deck-storage.js"></script>
+    <script src="js/deck-share.js"></script>
     <script src="js/card-search.js"></script>
     <script src="js/builder.js"></script>
     <script src="js/image-assign.js"></script>

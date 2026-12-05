@@ -104,7 +104,7 @@ window.addEventListener('DOMContentLoaded', () => {
             if (e.target === dialogModal) closeDialog(null);
         });
         document.getElementById('dialogOkBtn').addEventListener('click', () => closeDialog(true));
-        document.getElementById('dialogCancelBtn').addEventListener('click', () => closeDialog(null));
+        document.getElementById('dialogCancelBtn').addEventListener('click', () => closeDialog(false));
         document.getElementById('dialogInput').addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); closeDialog(true); }
         });
@@ -145,5 +145,19 @@ window.addEventListener('DOMContentLoaded', () => {
 
     // 保存済みのデッキをそのまま表示する
     const initialList = (document.getElementById('deckInput') || {}).value || '';
-    if (initialList.trim()) loadDeckData({ silent: true });
+    const showOwnDeck = () => { if (initialList.trim()) loadDeckData({ silent: true }); };
+
+    // 共有 URL（#deck=...）で開かれたら、自分のデッキの代わりに共有デッキを見るだけの表示で開く
+    if (readDeckShareCode(location.hash)) {
+        openSharedDeckFromUrl().then(opened => { if (!opened) showOwnDeck(); });
+    } else {
+        showOwnDeck();
+    }
+    // 開いたままのタブで共有 URL を貼られた・外されたときは、読み込み直して表示を切り替える
+    window.addEventListener('hashchange', () => {
+        if (!sharedDeckViewActive && !readDeckShareCode(location.hash)) return;
+        // 自動保存の待ち時間中に読み込み直すと、直前の入力が消えるので先に保存する
+        if (!sharedDeckViewActive) saveDecksToStorage();
+        location.reload();
+    });
 });

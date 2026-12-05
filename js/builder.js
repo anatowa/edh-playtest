@@ -383,46 +383,25 @@ function toggleManaSource(cardUid, sourceKey, isChecked) {
     updateCardInStorageList(cardUid, safeCard);
 }
 
-function updateCardInStorageList(cardUid, safeCard) {
+// 編集したカードと同じカード（内部 ID か名前が同じもの）に、タグだけを写した新しい一覧を返す。
+// 表記の違う同じカード（「太陽の指輪」と「太陽の指輪（Sol Ring）」）は内部 ID が同じなので、
+// カードを丸ごと置き換えると名前まで書き換わってしまう。
+function applyTagsToSameCards(cards, cardUid, safeCard) {
     const targetName = safeCard.name;
-    if (masterCommander && (String(masterCommander.uid) === String(cardUid) || (targetName && masterCommander.name === targetName))) {
-        if (String(masterCommander.uid) === String(cardUid)) {
-            masterCommander = createSafeCardObject(safeCard);
-        } else if (targetName && masterCommander.name === targetName) {
-            masterCommander.roles = [...safeCard.roles];
-            masterCommander.manaSources = [...safeCard.manaSources];
-        }
-    }
-    if (Array.isArray(masterDeck)) {
-        masterDeck = masterDeck.map(c => {
-            if (!c) return c;
-            if (String(c.uid) === String(cardUid)) {
-                return createSafeCardObject(safeCard);
-            }
-            if (targetName && c.name === targetName) {
-                let updated = createSafeCardObject(c);
-                updated.roles = [...safeCard.roles];
-                updated.manaSources = [...safeCard.manaSources];
-                return updated;
-            }
-            return c;
-        });
-    }
-    if (Array.isArray(candidateDeck)) {
-        candidateDeck = candidateDeck.map(c => {
-            if (!c) return c;
-            if (String(c.uid) === String(cardUid)) {
-                return createSafeCardObject(safeCard);
-            }
-            if (targetName && c.name === targetName) {
-                let updated = createSafeCardObject(c);
-                updated.roles = [...safeCard.roles];
-                updated.manaSources = [...safeCard.manaSources];
-                return updated;
-            }
-            return c;
-        });
-    }
+    return (cards || []).map(c => {
+        if (!c || typeof c !== 'object') return c;
+        if (String(c.uid) !== String(cardUid) && !(targetName && c.name === targetName)) return c;
+        const updated = createSafeCardObject(c);
+        updated.roles = [...safeCard.roles];
+        updated.manaSources = [...safeCard.manaSources];
+        return updated;
+    });
+}
+
+function updateCardInStorageList(cardUid, safeCard) {
+    if (masterCommander) masterCommander = applyTagsToSameCards([masterCommander], cardUid, safeCard)[0];
+    if (Array.isArray(masterDeck)) masterDeck = applyTagsToSameCards(masterDeck, cardUid, safeCard);
+    if (Array.isArray(candidateDeck)) candidateDeck = applyTagsToSameCards(candidateDeck, cardUid, safeCard);
 
     // タグはデッキごとの設定として保存する（全デッキ共通のカードキャッシュには書かない）
     saveDecksToStorage();

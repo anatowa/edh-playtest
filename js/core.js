@@ -4,6 +4,8 @@
 
 let decksData = {};
 let currentDeckId = '';
+// 共有 URL で開いたデッキを表示中か。表示中はデッキを localStorage に保存しない
+let sharedDeckViewActive = false;
 
 let masterCommander = null;
 let masterDeck = [];

@@ -20,6 +20,7 @@ function openDialog(opts) {
     input.style.display = dialogHasInput ? 'block' : 'none';
     input.value = opts.defaultValue !== undefined ? String(opts.defaultValue) : '';
     okBtn.innerText = opts.okLabel || 'OK';
+    document.getElementById('dialogCancelBtn').innerText = opts.cancelLabel || 'キャンセル';
     okBtn.classList.toggle('danger', opts.danger === true);
 
     modal.classList.add('show');
@@ -35,7 +36,8 @@ function closeDialog(accepted) {
     const resolve = dialogResolver;
     dialogResolver = null;
     if (!resolve) return;
-    if (!accepted) { resolve(dialogHasInput ? null : false); return; }
+    // 入力なしのダイアログ: 左のボタン（キャンセル）は false、Esc や枠外クリックで閉じたら null
+    if (!accepted) { resolve(dialogHasInput || accepted !== false ? null : false); return; }
     resolve(dialogHasInput ? document.getElementById('dialogInput').value : true);
 }
 

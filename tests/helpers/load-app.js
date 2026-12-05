@@ -8,8 +8,11 @@ const JS_DIR = path.join(__dirname, '..', '..', 'js');
 
 // files: 読み込む順のファイル名（拡張子なし）。戻り値の関数に名前を渡すと、その定義を取り出せる。
 function loadApp(files) {
-    // URL はブラウザにもある標準オブジェクトなので、vm の中からも使えるようにする
-    const context = vm.createContext({ console, URL, URLSearchParams });
+    // ブラウザにもある標準オブジェクトは、vm の中からも使えるようにする
+    const context = vm.createContext({
+        console, URL, URLSearchParams,
+        Blob, TextEncoder, TextDecoder, CompressionStream, DecompressionStream, btoa, atob
+    });
     for (const name of files) {
         const file = path.join(JS_DIR, name + '.js');
         vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
