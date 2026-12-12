@@ -268,11 +268,17 @@
                     </div>
                 </div>
                 <div class="hand-area">
+                    <!-- ゲーム開始時の案内。初手をキープするかマリガンするかを選び、マリガンしたぶんを山札の下に置く -->
+                    <div class="opening-banner" id="openingBanner" hidden>
+                        <span id="openingBannerText"></span>
+                        <button class="opening-btn keep" onclick="keepOpeningHand()" title="この手札で始める">✅ キープ</button>
+                        <button class="opening-btn mull" onclick="mulligan()" title="手札を山札に混ぜて7枚引き直す">🔄 マリガン</button>
+                    </div>
                     <div class="hand-main">
                         <div class="zone-header">
                             <span class="hand-head">
                                 <span>✋ 手札 <span id="handCount" class="count">(0)</span></span>
-                                <button class="head-btn" id="mulliganBtn" onclick="mulligan()" title="手札を山札に混ぜて7枚引き直す（第1ターンだけ）">🔄 マリガン</button>
+                                <span id="handOverNote" class="hand-over-note" hidden></span>
                             </span>
                             <span class="hint">ダブルクリックで戦場へ ／ ドラッグで戦場・墓地・追放へ ／ クリックで拡大</span>
                         </div>

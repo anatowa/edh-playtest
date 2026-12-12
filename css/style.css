@@ -982,11 +982,8 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 .board-row { flex: 1; display: flex; min-height: 0; }
 .board-row .battlefield-zone { min-width: 0; }
 .side-zones {
-    /* 3つの領域が戦場の高さに収まるよう、カードの大きさは画面の高さから決める */
-    --card-w: clamp(70px, 9.6vh, 130px);
-    --card-h: calc(var(--card-w) * 1.391);
     flex: none;
-    width: calc(var(--card-w) + 30px);
+    width: calc(clamp(96px, 12.4vh, 172px) + 14px);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -995,7 +992,15 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 }
 .side-zone { flex: 1 1 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
 #playCommanderZone { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: center; border: 1px dashed var(--border); border-radius: var(--radius); }
+/* カードは、それぞれの枠にちょうど収まる一番大きい大きさにする（枠の高さと幅の小さいほうで決まる） */
+#playCommanderZone, .pile-zone { container-type: size; }
+#playCommanderZone > *, .pile-zone > * {
+    --card-h: min(100cqh - 16px, (100cqw - 16px) * 1.391);
+    --card-w: calc(var(--card-h) / 1.391);
+}
 #playCommanderZone .card-wrapper { border-color: rgba(226, 184, 77, 0.55); }
+/* 「戦場に出す」はカードの下端に重ねる（ボタンのぶんカードを小さくしないため） */
+#playCommanderZone .card-wrapper > .card-mini-actions { position: absolute; left: 6px; right: 6px; bottom: 6px; width: auto; margin: 0; z-index: 2; }
 #playCommanderZone .mini-btn { background: var(--gold); color: #1a1405; font-weight: 700; padding: 4px; }
 
 /* 墓地・追放領域は、一番上の1枚と枚数を「山」として出す */
@@ -1056,7 +1061,66 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 .head-btn:disabled { opacity: 0.35; cursor: default; border-color: var(--border); color: var(--text); }
 .head-btn[hidden] { display: none; }
 .head-btn kbd { font-size: 10px; padding: 0 4px; border: 1px solid var(--border-strong); border-radius: 3px; color: var(--muted); }
-#mulliganBtn { border-color: rgba(226, 184, 77, 0.6); color: var(--gold); }
+.hand-over-note { color: var(--gold); font-size: 13px; font-weight: 700; }
+.hand-over-note[hidden] { display: none; }
+/* ゲーム開始時の案内（キープ／マリガン）。手札のすぐ上に浮かせて、盤面の高さは変えない */
+.opening-banner {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 14px);
+    transform: translateX(-50%);
+    z-index: 70;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 18px;
+    max-width: calc(100vw - 24px);
+    box-sizing: border-box;
+    background: rgba(18, 22, 30, 0.96);
+    border: 1px solid var(--gold);
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+    font-size: 17px;
+    font-weight: 700;
+    color: #fff;
+}
+.opening-banner[hidden] { display: none; }
+.opening-banner.bottom .opening-btn { display: none; }
+.opening-btn {
+    font-family: inherit; font-size: 17px; font-weight: 800;
+    padding: 10px 22px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.opening-btn.keep { background: var(--accent); color: #fff; }
+.opening-btn.mull { background: transparent; border-color: var(--gold); color: var(--gold); }
+.opening-btn:hover { filter: brightness(1.15); }
+/* 山札の下に置くカードを選んでいる間は、選べることが分かるようにする */
+.hand-zone.choosing-bottom .card-wrapper { cursor: pointer; }
+.hand-zone.choosing-bottom .card-wrapper:hover { outline: 3px solid var(--gold); outline-offset: 2px; }
+.hand-zone.choosing-bottom .card-wrapper .card-overlay { display: none; }
+.cmd-tax-badge {
+    position: absolute;
+    right: -6px;
+    top: -8px;
+    z-index: 3;
+    min-width: 30px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--gold);
+    color: #1a1400;
+    font-size: 14px;
+    font-weight: 800;
+    text-align: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+}
+@media (max-width: 700px) {
+    .opening-banner { flex-wrap: wrap; justify-content: center; font-size: 15px; gap: 8px; padding: 10px 12px; width: calc(100vw - 24px); }
+    .opening-btn { font-size: 15px; padding: 8px 16px; }
+}
 @media (max-width: 700px) {
     .hand-main .zone-header { flex-wrap: wrap; gap: 6px; }
     .hand-main .zone-header .hint { display: none; }
@@ -1141,11 +1205,71 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 .host-stack-container .attached-under-card:hover,
 .host-stack-container .attached-under-card.actions-visible { z-index: 50 !important; }
 
-/* タップ：カード画像だけを横向きにし、操作ボタンと行の高さは保つ */
-.battlefield-card.tapped { width: calc(var(--card-h) + 12px); }
-.battlefield-card.tapped .card-visual { transform: rotate(90deg); filter: brightness(0.72) saturate(0.85); }
+/* タップ：少し傾けて暗くし、印を重ねる。幅を変えないので、タップしても並びがずれない */
+.battlefield-card.tapped .card-visual,
+.card-stack.tapped .stack-ghost { transform: rotate(12deg) scale(0.93); filter: brightness(0.5) saturate(0.6); }
+.battlefield-card.tapped .card-frame::after {
+    content: '↷';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(var(--card-w) * 0.36);
+    height: calc(var(--card-w) * 0.36);
+    transform: translate(-50%, -50%);
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: rgba(8, 10, 14, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    color: #fff;
+    font-size: calc(var(--card-w) * 0.26);
+    line-height: 1;
+    pointer-events: none;
+    transition: opacity 0.15s;
+}
+.battlefield-card.tapped:hover .card-frame::after,
+.battlefield-card.tapped.actions-visible .card-frame::after { opacity: 0; }
+
+/* 同じ土地・同じトークンの山。後ろのカードは右上に少しずつずらして見せる（段の高さは変えない） */
+.card-stack { position: relative; display: flex; padding-right: calc(var(--layers) * 10px); }
+.card-stack > .battlefield-card { z-index: 1; }
+.stack-ghost {
+    position: absolute;
+    left: calc(7px + var(--k) * 10px);
+    top: calc(7px - var(--k) * 4px);
+    width: var(--card-w);
+    height: var(--card-h);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--surface-3, #2a3040);
+    /* 画像のないトークンでも、後ろに重なっていることが分かるようにする */
+    border: 1px solid var(--border-strong);
+    box-sizing: border-box;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    filter: brightness(0.8);
+    pointer-events: none;
+}
+.stack-ghost img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.stack-count {
+    position: absolute;
+    left: -8px;
+    top: -12px;
+    z-index: 3;
+    min-width: 36px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 800;
+    text-align: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+}
+.stack-count:hover { filter: brightness(1.25); transform: scale(1.08); }
 
 .hand-area {
+    position: relative;
     flex-shrink: 0;
     background: rgba(13, 15, 20, 0.82);
     border-top: 1px solid var(--border);
@@ -1591,7 +1715,9 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 /* 一人回しでは手札と右下のボタンに重ならないよう、手札の上に出す */
 body:has(#viewPlay.active) .toast-message { bottom: calc(var(--hand-card-w) * 1.391 * var(--hand-peek) + 96px); }
 /* 小窓を開いている間は、小窓の中のボタンに重ならないよう画面の上に出す */
-body:has(.modal-overlay.show) #toastMessage { bottom: auto; top: 18px; }
+/* 初手の案内が出ている間も、案内と重ならないよう上に出す */
+body:has(.modal-overlay.show) #toastMessage,
+body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom: auto; top: 18px; }
 
 @media (max-width: 900px) {
     .header-sub { display: none; }
@@ -1889,3 +2015,7 @@ body:has(.modal-overlay.show) #toastMessage { bottom: auto; top: 18px; }
     #viewPrice .hero-total { font-size: 30px; }
     #viewPrice .panel-head .secondary-btn { margin-left: 0; }
 }
+
+/* 一人回しでは、画像が出ないカードの名前を大きく読めるようにする */
+#viewPlay .card-placeholder { font-size: max(11px, calc(var(--card-w) * 0.06)); }
+#viewPlay .card-placeholder .ph-name { font-size: max(11px, calc(var(--card-w) * 0.09)); font-weight: 700; color: var(--text); }

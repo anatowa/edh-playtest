@@ -40,7 +40,7 @@ function capturePlayState() {
     return JSON.stringify({
         library, hand, battlefield, graveyard, exile, topPeekCards,
         commanderInZone, commanderCastCount, turnNumber, currentStepIndex,
-        manaPool, opponentLife, mulliganCount
+        manaPool, opponentLife, mulliganCount, openingHandKept, mulliganBottomPending
     });
 }
 
@@ -88,6 +88,7 @@ function undoPlay() {
     commanderInZone = s.commanderInZone; commanderCastCount = s.commanderCastCount;
     turnNumber = s.turnNumber; currentStepIndex = s.currentStepIndex;
     manaPool = s.manaPool; opponentLife = s.opponentLife; mulliganCount = s.mulliganCount || 0;
+    openingHandKept = !!s.openingHandKept; mulliganBottomPending = s.mulliganBottomPending || 0;
     playHistoryCurrent = snapshot;
     updateCountersDisplay();
     updateOpponentLifeDisplay();
@@ -99,6 +100,62 @@ function undoPlay() {
 
 // ---- マリガン ----
 let mulliganCount = 0;
+// 初手をキープしたか、キープのあと山札の下に置く残りの枚数
+let openingHandKept = false;
+let mulliganBottomPending = 0;
+
+// 手札の上に出す案内の種類。'decide' = キープかマリガンかを選ぶ、'bottom' = 山札の下に置くカードを選ぶ
+// 何も出していないうちに操作を始めたら（戦場に出す、メイン1へ進む）、キープしたものとして案内を消す
+function openingPromptMode(s) {
+    if (s.bottomPending > 0) return 'bottom';
+    if (s.turnNumber === 1 && !s.kept && s.beforeMain1 && s.battlefieldCount === 0) return 'decide';
+    return 'none';
+}
+
+function updateOpeningBanner() {
+    const banner = document.getElementById('openingBanner');
+    const handZone = document.getElementById('playHandZone');
+    if (!banner) return;
+    const mode = (hand || []).length === 0 ? 'none' : openingPromptMode({
+        bottomPending: mulliganBottomPending, turnNumber, kept: openingHandKept,
+        beforeMain1: isBeforeMain1(currentStepIndex), battlefieldCount: (battlefield || []).length
+    });
+    banner.hidden = mode === 'none';
+    banner.classList.toggle('bottom', mode === 'bottom');
+    if (handZone) handZone.classList.toggle('choosing-bottom', mode === 'bottom');
+    const text = document.getElementById('openingBannerText');
+    if (!text || mode === 'none') return;
+    if (mode === 'bottom') {
+        text.innerText = '山札の下に置くカードをクリック（あと ' + mulliganBottomPending + '枚）';
+        return;
+    }
+    const bottom = mulliganBottomCount(mulliganCount);
+    text.innerText = mulliganCount === 0 ? '初手 ' + hand.length + '枚 ― キープしますか？'
+        : 'マリガン ' + mulliganCount + '回目' + (bottom > 0 ? ' ― キープすると ' + bottom + '枚を山札の下へ' : ' ― 1回目は枚数を減らしません');
+}
+
+// 初手をキープする。マリガンしていたら、そのぶんを山札の下に置く案内に進む
+function keepOpeningHand() {
+    openingHandKept = true;
+    // 統率者は山札に置けないので、置ける枚数までにする
+    const movable = (hand || []).filter(c => c && !c.isCommander).length;
+    mulliganBottomPending = Math.min(mulliganBottomCount(mulliganCount), movable);
+    renderPlayBoard();
+    showToast(mulliganBottomPending > 0 ? 'キープ: 手札から ' + mulliganBottomPending + '枚を選んで山札の下に置いてください' : '初手をキープしました');
+}
+
+// マリガンのぶんとして、手札の1枚を山札の下に置く
+function mulliganPutBottom(uid) {
+    if (mulliganBottomPending <= 0) return;
+    const idx = hand.findIndex(c => String(c.uid) === String(uid));
+    if (idx === -1) return;
+    if (hand[idx].isCommander) { showToast('統率者は山札の下に置けません', 'warn'); return; }
+    const safeC = createSafeCardObject(hand.splice(idx, 1)[0]);
+    library.unshift(safeC);
+    mulliganBottomPending--;
+    renderPlayBoard();
+    showToast('「' + safeC.name + '」を山札の下に置きました' + (mulliganBottomPending > 0 ? '（あと ' + mulliganBottomPending + '枚）' : '。手札は ' + hand.length + '枚です'));
+}
 
 // 統率者戦は最初の1回が無料なので、N 回目のマリガンでは N-1 枚を山札の下に置く
 function mulliganBottomCount(count) {
@@ -123,13 +180,13 @@ function mulligan() {
         if (drawn) hand.push(createSafeCardObject(drawn));
     }
     mulliganCount++;
+    openingHandKept = false;
+    mulliganBottomPending = 0;
     // 引き直したあとに、あらためて第1ターンのドローができるようにする
     currentStepIndex = 0;
     updateTurnDisplay();
     renderPlayBoard();
-    const bottom = mulliganBottomCount(mulliganCount);
-    showToast('マリガン ' + mulliganCount + '回目: 7枚引き直しました' +
-        (bottom > 0 ? '。手札から ' + bottom + '枚を「山札下」で山札の下に置いてください' : '（1回目は枚数を減らしません）'));
+    showToast('マリガン ' + mulliganCount + '回目: 7枚引き直しました');
 }
 
 // 一人回し画面のキーボードショートカット
@@ -184,12 +241,7 @@ function updateTurnDisplay() {
     // メイン1より前（第1ターンの開始時など）は、同じターンのメイン1へ進むボタンにする
     const turnLabel = document.getElementById('dockTurnLabel');
     if (turnLabel) turnLabel.innerText = isBeforeMain1(currentStepIndex) ? 'メイン1へ ⏩' : '次のメイン1へ ⏩';
-    // マリガンは第1ターンだけ
-    const mulliganBtn = document.getElementById('mulliganBtn');
-    if (mulliganBtn) {
-        mulliganBtn.hidden = turnNumber !== 1;
-        mulliganBtn.innerText = '🔄 マリガン' + (mulliganCount > 0 ? '（' + mulliganCount + '回済み）' : '');
-    }
+    updateOpeningBanner();
     schedulePlayHistory();
 }
 
@@ -369,6 +421,8 @@ function startNewGame() {
     turnNumber = 1;
     currentStepIndex = 0;
     mulliganCount = 0;
+    openingHandKept = false;
+    mulliganBottomPending = 0;
     
     opponentLife = 40;
     updateOpponentLifeDisplay();
@@ -482,6 +536,18 @@ function returnCommanderToZone() {
 function toggleTapByUid(uid) {
     const card = (battlefield || []).find(c => c && String(c.uid) === String(uid));
     if (card) { card.tapped = !card.tapped; renderPlayBoard(); }
+}
+
+// 山になっているカードをまとめてタップ／アンタップする
+function setTappedByUids(uids, tapped) {
+    const targets = new Set((uids || []).map(String));
+    let changed = 0;
+    (battlefield || []).forEach(c => {
+        if (c && targets.has(String(c.uid)) && !!c.tapped !== tapped) { c.tapped = tapped; changed++; }
+    });
+    if (changed === 0) return;
+    renderPlayBoard();
+    showToast(changed + '枚をまとめて' + (tapped ? 'タップ' : 'アンタップ') + 'しました');
 }
 
 function flipBattlefieldCardByUid(uid) {

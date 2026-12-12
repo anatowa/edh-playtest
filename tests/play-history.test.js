@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { loadApp } = require('./helpers/load-app');
 
 const app = loadApp(['core', 'card-data', 'play']);
-const { pushPlayHistory, mulliganBottomCount, isBeforeMain1, stepsOrder } = app('pushPlayHistory', 'mulliganBottomCount', 'isBeforeMain1', 'stepsOrder');
+const { pushPlayHistory, mulliganBottomCount, isBeforeMain1, stepsOrder, openingPromptMode } = app('pushPlayHistory', 'mulliganBottomCount', 'isBeforeMain1', 'stepsOrder', 'openingPromptMode');
 
 test('盤面が変わったら、ひとつ前の控えを足す', () => {
     assert.deepEqual(Array.from(pushPlayHistory(['a'], 'b', 'c', 40)), ['a', 'b']);
@@ -30,4 +30,17 @@ test('メイン1より前のステップだけ「同じターンのメイン1へ
     assert.equal(isBeforeMain1(stepsOrder.indexOf('draw')), true);
     assert.equal(isBeforeMain1(stepsOrder.indexOf('main1')), false);
     assert.equal(isBeforeMain1(stepsOrder.indexOf('cleanup')), false);
+});
+
+test('初手の案内: 第1ターンの開始時だけ出し、操作を始めたら消す', () => {
+    const start = { bottomPending: 0, turnNumber: 1, kept: false, beforeMain1: true, battlefieldCount: 0 };
+    assert.equal(openingPromptMode(start), 'decide');
+    assert.equal(openingPromptMode({ ...start, kept: true }), 'none');
+    assert.equal(openingPromptMode({ ...start, beforeMain1: false }), 'none');
+    assert.equal(openingPromptMode({ ...start, battlefieldCount: 1 }), 'none');
+    assert.equal(openingPromptMode({ ...start, turnNumber: 2 }), 'none');
+});
+
+test('初手の案内: 山札の下に置く枚数が残っている間は、その案内を出す', () => {
+    assert.equal(openingPromptMode({ bottomPending: 2, turnNumber: 1, kept: true, beforeMain1: true, battlefieldCount: 0 }), 'bottom');
 });
