@@ -352,6 +352,32 @@ function summarizeSavedDeck(deck) {
     };
 }
 
+// 「枚数 カード名」のリストで、カード1枚分を増やす・減らす。delta は +1 か -1。
+// skipFirst が真なら1行目（統率者）は対象にしない。見つからずに減らせなかったときは changed が false
+function changeDeckListCount(text, cardName, delta, skipFirst) {
+    const lines = String(text || '').split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    const want = String(cardName || '').trim().toLowerCase();
+    let idx = -1;
+    let count = 0;
+    for (let i = skipFirst ? 1 : 0; i < lines.length; i++) {
+        const m = lines[i].match(/^(\d+)\s+(.+)$/);
+        if ((m ? m[2].trim() : lines[i]).toLowerCase() !== want) continue;
+        idx = i;
+        count = m ? parseInt(m[1], 10) : 1;
+        break;
+    }
+    if (delta < 0) {
+        if (idx === -1) return { text: lines.join('\n'), changed: false };
+        if (count > 1) lines[idx] = (count - 1) + ' ' + cardName;
+        else lines.splice(idx, 1);
+    } else if (idx !== -1) {
+        lines[idx] = (count + 1) + ' ' + cardName;
+    } else {
+        lines.push('1 ' + cardName);
+    }
+    return { text: lines.join('\n'), changed: true };
+}
+
 // マナカーブの区分（0〜5 と 6以上）
 function manaValueBucket(cmc) {
     const v = Math.floor(cmc || 0);
@@ -371,13 +397,76 @@ function buildManaCurve(cards) {
 }
 
 // デッキ一覧に出すカードを絞り込む。f: { type, tag, name, cmc, color }（'all' と空文字は絞り込まない）
+// デッキ内の絞り込みに書ける検索語。t:（タイプ）、o:（ルール文）、c:（マナ・コストの色）、id:（固有色）、mv（マナ総量）、name:。
+// 何も付けない語はカード名、先頭の - は「含まない」、"..." は空白を含む語句
+const DECK_QUERY_TYPE_WORDS = { 'クリーチャー': 'creature', 'インスタント': 'instant', 'ソーサリー': 'sorcery', 'アーティファクト': 'artifact', 'エンチャント': 'enchantment', 'プレインズウォーカー': 'planeswalker', '土地': 'land', '伝説': 'legendary', '基本': 'basic', '装備品': 'equipment', 'オーラ': 'aura' };
+function parseDeckQuery(text) {
+    const tokens = String(text || '').replace(/\u3000/g, ' ').match(/-?(?:[a-zA-Z]+(?:!=|>=|<=|:|=|>|<))?"[^"]*"?|\S+/g) || [];
+    const terms = [];
+    tokens.forEach(token => {
+        const m = token.match(/^(-?)(name|o|t|c|id|mv)(!=|>=|<=|:|=|>|<)(.*)$/i);
+        if (m) {
+            const value = m[4].replace(/"/g, '').trim().toLowerCase();
+            // 入力の途中（値がまだ無い）の語は無視する
+            if (value) terms.push({ not: m[1] === '-', key: m[2].toLowerCase(), op: m[3], value: value });
+            return;
+        }
+        const not = token.length > 1 && token[0] === '-';
+        const value = (not ? token.slice(1) : token).replace(/"/g, '').trim().toLowerCase();
+        if (value) terms.push({ not: not, key: 'name', op: ':', value: value });
+    });
+    return terms;
+}
+
+// 色の比べ方。: と >= は「すべて含む」、= は「ちょうど」、<= は「その色だけでできている」
+function matchColorTerm(colors, op, value) {
+    const want = value === 'c' || value === 'colorless' ? [] : ['W', 'U', 'B', 'R', 'G'].filter(c => value.toUpperCase().includes(c));
+    const hasAll = want.every(c => colors.includes(c));
+    const within = colors.every(c => want.includes(c));
+    if (want.length === 0) return op === '!=' ? colors.length > 0 : colors.length === 0;
+    if (op === '=') return hasAll && within;
+    if (op === '!=') return !(hasAll && within);
+    if (op === '<=') return within;
+    if (op === '<') return within && colors.length < want.length;
+    if (op === '>') return hasAll && colors.length > want.length;
+    return hasAll;
+}
+
+function matchDeckQuery(card, terms) {
+    return (terms || []).every(term => {
+        const faces = [card, card.backFace].filter(Boolean);
+        let hit;
+        if (term.key === 'mv') {
+            const want = Number(term.value);
+            const mv = Number(card.cmc) || 0;
+            if (!isFinite(want)) hit = false;
+            else if (term.op === '>') hit = mv > want;
+            else if (term.op === '<') hit = mv < want;
+            else if (term.op === '>=') hit = mv >= want;
+            else if (term.op === '<=') hit = mv <= want;
+            else if (term.op === '!=') hit = mv !== want;
+            else hit = mv === want;
+        } else if (term.key === 'c') {
+            hit = matchColorTerm(cardCostColors(card.manaCost), term.op, term.value);
+        } else if (term.key === 'id') {
+            hit = matchColorTerm(cardColorIdentity(card), term.op, term.value);
+        } else {
+            const field = term.key === 't' ? 'typeLine' : term.key === 'o' ? 'oracleText' : 'name';
+            const value = term.key === 't' ? (DECK_QUERY_TYPE_WORDS[term.value] || term.value) : term.value;
+            hit = faces.some(f => String(f[field] || '').toLowerCase().includes(value));
+            if (term.op === '!=') hit = !hit;
+        }
+        return term.not ? !hit : hit;
+    });
+}
+
 function filterDeckCards(cards, f) {
-    const name = String(f.name || '').trim().toLowerCase();
+    const queryTerms = parseDeckQuery(f.name);
     return (cards || []).filter(c => {
         const type = classifyCardType(c.typeLine);
         if (f.type && f.type !== 'all' && type !== f.type) return false;
         if (f.tag && f.tag !== 'all' && !(Array.isArray(c.roles) && c.roles.includes(f.tag))) return false;
-        if (name && !String(c.name || '').toLowerCase().includes(name)) return false;
+        if (queryTerms.length && !matchDeckQuery(c, queryTerms)) return false;
         // マナ総量と色は土地以外のカードの話なので、絞り込み中は土地を出さない
         if (f.cmc && f.cmc !== 'all' && (type === 'land' || manaValueBucket(c.cmc) !== f.cmc)) return false;
         if (f.color && f.color !== 'all') {

@@ -120,7 +120,8 @@
 
                 <!-- カード名・色での絞り込みと並べ替え（表示だけに効き、デッキリストは変えない） -->
                 <div class="deck-tools-row" id="deckToolsRow" style="display:none;">
-                    <input type="search" id="deckNameFilter" placeholder="🔎 デッキ内をカード名で絞り込み" oninput="setDeckNameFilter(this.value)" autocomplete="off">
+                    <input type="search" id="deckNameFilter" placeholder="🔎 カード名、または t:creature mv<=2 など" oninput="setDeckNameFilter(this.value)" autocomplete="off">
+                    <button class="deck-query-help-btn" onclick="toggleDeckQueryHelp()" title="絞り込みに書ける検索語">?</button>
                     <span class="color-filter-row">
                         <span class="filter-label">色</span>
                         <button class="color-filter-btn" data-color="W" onclick="filterByColor('W')" title="白のマナ・コストを含むカード"><i class="ms ms-w ms-cost"></i></button>
@@ -149,6 +150,30 @@
                 </div>
 
                 <!-- アーキタイプ・役割フィルタ -->
+                <div class="deck-undo-bar" id="deckUndoBar" hidden>
+                    <span id="deckUndoText"></span>
+                    <button class="secondary-btn accent" onclick="undoDeckEdit()">↩ 元に戻す</button>
+                    <button class="deck-undo-close" onclick="hideDeckUndoBar()" title="この知らせを消す">✕</button>
+                </div>
+                <div class="deck-query-help" id="deckQueryHelp" hidden>
+                    <div class="deck-query-help-head"><b>絞り込みに書ける検索語</b><button class="secondary-btn" onclick="toggleDeckQueryHelp()">閉じる</button></div>
+                    <div class="deck-query-terms">
+                        <span><code>t:</code> タイプ（英語、または クリーチャー・土地 など）</span>
+                        <span><code>o:</code> ルール文（英語）</span>
+                        <span><code>mv</code> マナ総量（<code>=</code> <code>&lt;</code> <code>&gt;</code> <code>&lt;=</code> <code>&gt;=</code> <code>!=</code>）</span>
+                        <span><code>c:</code> マナ・コストの色（<code>w u b r g</code>、無色は <code>c</code>）</span>
+                        <span><code>id:</code> 固有色（<code>id&lt;=ur</code> で「青赤に収まる」）</span>
+                        <span><code>-</code> 含まない　<code>"..."</code> 空白を含む語句</span>
+                    </div>
+                    <div class="deck-query-examples">例:
+                        <button onclick="applyDeckQueryExample(this.innerText)">t:creature mv&lt;=2</button>
+                        <button onclick="applyDeckQueryExample(this.innerText)">o:"draw a card"</button>
+                        <button onclick="applyDeckQueryExample(this.innerText)">t:instant c:u</button>
+                        <button onclick="applyDeckQueryExample(this.innerText)">mv&gt;=5 -t:land</button>
+                        <button onclick="applyDeckQueryExample(this.innerText)">t:land -t:basic</button>
+                    </div>
+                    <div class="deck-query-note">空白で区切ると、すべてに当てはまるカードだけになります。何も付けない語はカード名で探します。</div>
+                </div>
                 <div class="tag-filter-panel" id="tagFilterPanel" style="display:none;">
                     <span class="filter-label">枠で絞り込み</span>
                     <span class="stat-badge tag-filter-badge active" id="tag-filter-all" onclick="filterByTag('all')">すべて</span>

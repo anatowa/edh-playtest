@@ -110,3 +110,38 @@ test('デッキの一覧: リストと保存済みのカード情報から、統
     assert.equal(bare.count, 2);
     assert.equal(summarizeSavedDeck({ list: '' }).commander, '');
 });
+
+test('検索語: タイプ・ルール文・マナ総量・色で絞り込め、何も付けない語は今までどおりカード名で探す', () => {
+    const { filterDeckCards: filter } = app('filterDeckCards');
+    const list = deck.map(c => ({ ...c }));
+    list[1].oracleText = 'Lightning Bolt deals 3 damage to any target.';
+    list[3].oracleText = 'Flash\nWhen this enters, draw a card.';
+    const q = (text) => names(filter(list, { name: text }));
+    assert.equal(q('稲'), '稲妻');
+    assert.equal(q('t:creature'), '瞬唱の魔道士,双対の声');
+    assert.equal(q('t:クリーチャー mv<=2'), '瞬唱の魔道士');
+    assert.equal(q('o:"draw a card"'), '瞬唱の魔道士');
+    assert.equal(q('mv>=3 -t:land'), '双対の声,大技');
+    assert.equal(q('mv:1'), '稲妻,太陽の指輪');
+    assert.equal(q('c:r'), '稲妻,双対の声,大技');
+    assert.equal(q('c=r'), '稲妻');
+    assert.equal(q('c:c -t:land'), '太陽の指輪');
+    assert.equal(q('id<=u'), '島,太陽の指輪,瞬唱の魔道士');
+    assert.equal(q('-t:land -t:creature mv<2'), '稲妻,太陽の指輪');
+    // 入力の途中の語（値がまだ無い）は無視する
+    assert.equal(q('t:').split(',').length, 6);
+    assert.equal(q('mv>= 稲'), '稲妻');
+});
+
+test('出し入れ: リストの枚数を1枚ずつ増減し、統率者の行は減らさない', () => {
+    const { changeDeckListCount } = app('changeDeckListCount');
+    const list = '1 ビビ\n2 稲妻\n1 島\n対抗呪文';
+    assert.equal(changeDeckListCount(list, '稲妻', -1, true).text, '1 ビビ\n1 稲妻\n1 島\n対抗呪文');
+    assert.equal(changeDeckListCount(list, '島', -1, true).text, '1 ビビ\n2 稲妻\n対抗呪文');
+    assert.equal(changeDeckListCount(list, '対抗呪文', -1, true).text, '1 ビビ\n2 稲妻\n1 島');
+    assert.equal(changeDeckListCount(list, 'ビビ', -1, true).changed, false);
+    assert.equal(changeDeckListCount(list, '無いカード', -1, true).changed, false);
+    assert.equal(changeDeckListCount(list, '島', 1, true).text, '1 ビビ\n2 稲妻\n2 島\n対抗呪文');
+    assert.equal(changeDeckListCount(list, '思案', 1, true).text, list + '\n1 思案');
+    assert.equal(changeDeckListCount('', '思案', 1, false).text, '1 思案');
+});

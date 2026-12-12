@@ -141,6 +141,65 @@ function executeSwap(targetMainName) {
     showToast("「" + targetMainName + "」を外し、「" + candidateName + "」に入れ替えました！");
 }
 
+// 直前の出し入れ（外す・候補へ・メインへ）を取り消すための控え。{ deckId, deck, candidate }
+let lastDeckEdit = null;
+
+// 一覧から直接、カードを外す・候補枠へ移す・メインへ入れる。
+// from / to は 'main' か 'candidate'。to が無ければリストから外すだけ
+function moveDeckCard(cardName, from, to) {
+    if (sharedDeckViewActive) { showToast('共有デッキの表示中は編集できません', 'warn'); return; }
+    const deckInput = document.getElementById('deckInput');
+    const candidateInput = document.getElementById('candidateInput');
+    if (!deckInput || !candidateInput) return;
+    const before = { deckId: currentDeckId, deck: deckInput.value, candidate: candidateInput.value };
+    const inputOf = (zone) => zone === 'main' ? deckInput : candidateInput;
+    const removed = changeDeckListCount(inputOf(from).value, cardName, -1, from === 'main');
+    if (!removed.changed) { showToast('「' + cardName + '」がリストに見つかりません', 'warn'); return; }
+    inputOf(from).value = removed.text;
+    if (to) inputOf(to).value = changeDeckListCount(inputOf(to).value, cardName, 1, to === 'main').text;
+
+    lastDeckEdit = before;
+    const message = '「' + cardName + '」を' + (to === 'main' ? 'メインへ入れました' : to === 'candidate' ? '候補枠へ移しました' : '外しました');
+    reloadDeckKeepingScroll();
+    showDeckUndoBar(message);
+}
+
+// 読み込み直しても、見ていた位置から動かないようにする
+function reloadDeckKeepingScroll() {
+    const scrollArea = document.getElementById('previewScrollArea');
+    const top = scrollArea ? scrollArea.scrollTop : 0;
+    saveDecksToStorage();
+    loadDeckData({ silent: true });
+    if (scrollArea) scrollArea.scrollTop = top;
+}
+
+function showDeckUndoBar(message) {
+    const bar = document.getElementById('deckUndoBar');
+    if (!bar) return;
+    document.getElementById('deckUndoText').innerText = message;
+    bar.hidden = false;
+}
+
+function hideDeckUndoBar() {
+    lastDeckEdit = null;
+    const bar = document.getElementById('deckUndoBar');
+    if (bar) bar.hidden = true;
+}
+
+// 直前の出し入れを取り消す（別のデッキに切り替えたあとは取り消さない）
+function undoDeckEdit() {
+    const edit = lastDeckEdit;
+    hideDeckUndoBar();
+    if (!edit || edit.deckId !== currentDeckId) return;
+    const deckInput = document.getElementById('deckInput');
+    const candidateInput = document.getElementById('candidateInput');
+    if (!deckInput || !candidateInput) return;
+    deckInput.value = edit.deck;
+    candidateInput.value = edit.candidate;
+    reloadDeckKeepingScroll();
+    showToast('元に戻しました');
+}
+
 // デッキ構築画面に今表示されているカードを、表示順のままビューア用の一覧にする
 function collectBuilderViewerItems() {
     return [...document.querySelectorAll('#previewScrollArea .card-wrapper, #previewScrollArea .deck-row')]
@@ -311,6 +370,19 @@ function setDeckNameFilter(value) {
     renderBuilderPreview();
 }
 
+// 絞り込みに書ける検索語の説明を出す・しまう
+function toggleDeckQueryHelp() {
+    const help = document.getElementById('deckQueryHelp');
+    if (help) help.hidden = !help.hidden;
+}
+
+// 説明の例を押したら、その検索語を入力欄に入れて絞り込む
+function applyDeckQueryExample(text) {
+    const input = document.getElementById('deckNameFilter');
+    if (input) input.value = text;
+    setDeckNameFilter(text);
+}
+
 // マナカーブの棒や色のボタンは、もう一度押すと解除する
 function filterByCmc(key) {
     currentCmcFilter = currentCmcFilter === key ? 'all' : key;
@@ -341,7 +413,13 @@ function createDeckRowElement(safeCard, issueText) {
     row.innerHTML = '<span class="deck-row-name" title="' + escapeHtml(safeCard.name + (issueText ? '（' + issueText + '）' : '')) + '">' +
         (issueText ? '⚠ ' : '') + escapeHtml(safeCard.name) + '</span>' +
         '<span class="deck-row-cost">' + costHtml + '</span>' +
-        '<button class="deck-row-tag" title="枠・マナソースのタグを編集">🏷️</button>';
+        '<button class="deck-row-tag" title="枠・マナソースのタグを編集">🏷️</button>' +
+        (sharedDeckViewActive ? '' : '<button class="deck-row-tag deck-row-move" title="候補カード枠へ移す">⬇</button>' +
+        '<button class="deck-row-tag deck-row-remove" title="リストから外す">✕</button>');
+    const moveBtn = row.querySelector('.deck-row-move');
+    if (moveBtn) moveBtn.addEventListener('click', (e) => { e.stopPropagation(); hideHoverPreview(); moveDeckCard(safeCard.name, 'main', 'candidate'); });
+    const removeBtn = row.querySelector('.deck-row-remove');
+    if (removeBtn) removeBtn.addEventListener('click', (e) => { e.stopPropagation(); hideHoverPreview(); moveDeckCard(safeCard.name, 'main'); });
     row.querySelector('.deck-row-tag').addEventListener('click', (e) => {
         e.stopPropagation();
         openTagModal(safeCard.uid);
@@ -724,6 +802,16 @@ function createCardWrapperElement(card, isCandidate = false, issueText = '') {
     // onclick の中の JS 文字列として安全にしたうえで、属性値として HTML エスケープする
     const escapedName = escapeHtml(safeCard.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
     let swapBtnHtml = isCandidate ? '<div class="card-mini-actions"><button class="mini-btn" style="background:#2980b9;" onclick="openSwapModal(\'' + escapedName + '\')">🔄 メインと入替</button></div>' : '';
+    // 一覧から直接出し入れする（統率者と、共有デッキの表示中は出さない）
+    let moveBtnHtml = '';
+    if (!safeCard.isCommander && !sharedDeckViewActive) {
+        const zone = isCandidate ? 'candidate' : 'main';
+        const other = isCandidate ? 'main' : 'candidate';
+        moveBtnHtml = '<div class="card-mini-actions">' +
+            '<button class="mini-btn" onclick="moveDeckCard(\'' + escapedName + '\', \'' + zone + '\', \'' + other + '\')" title="' + (isCandidate ? 'メインデッキに入れる（入れ替えはしない）' : '候補カード枠へ移す') + '">' + (isCandidate ? '⬆ メインへ' : '⬇ 候補へ') + '</button>' +
+            '<button class="mini-btn danger" onclick="moveDeckCard(\'' + escapedName + '\', \'' + zone + '\')" title="リストから外す">✕ 外す</button>' +
+            '</div>';
+    }
     let assignImgBtnHtml = '<div class="card-mini-actions">' +
         '<button class="mini-btn" onclick="openTagModal(\'' + safeCard.uid + '\')" title="枠・マナソースのタグを編集">🏷️ タグ</button>' +
         '<button class="mini-btn" onclick="openImageAssignModal(\'' + escapedName + '\')" title="別のイラスト・版に変更">🖼️ 画像</button>' +
@@ -732,7 +820,7 @@ function createCardWrapperElement(card, isCandidate = false, issueText = '') {
     const issueHtml = issueText ? '<div class="rule-issue-chip" title="統率者戦の決まりごとに合っていない可能性があります">⚠ ' + escapeHtml(issueText) + '</div>' : '';
     wrapper.innerHTML = '<div class="card-frame">' +
         '<div class="card-visual">' + imgHtml + '</div>' + issueHtml +
-        '<div class="card-overlay">' + swapBtnHtml + assignImgBtnHtml + '</div>' +
+        '<div class="card-overlay">' + swapBtnHtml + assignImgBtnHtml + moveBtnHtml + '</div>' +
         '</div>' +
         '<div class="card-tags-row">' +
         '<div class="card-icon-badges">' + badgesHtml + '</div>' +

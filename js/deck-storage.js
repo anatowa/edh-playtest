@@ -102,6 +102,7 @@ function loadCurrentDeckIntoTextarea() {
 
 // 読み込み済みのカードを破棄する（別デッキへタグ等が混ざらないようにする）
 function resetLoadedDeckState() {
+    hideDeckUndoBar();
     bulkFetchToken++;
     masterCommander = null;
     masterDeck = [];
