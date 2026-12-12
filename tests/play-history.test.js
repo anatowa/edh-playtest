@@ -44,3 +44,12 @@ test('初手の案内: 第1ターンの開始時だけ出し、操作を始め�
 test('初手の案内: 山札の下に置く枚数が残っている間は、その案内を出す', () => {
     assert.equal(openingPromptMode({ bottomPending: 2, turnNumber: 1, kept: true, beforeMain1: true, battlefieldCount: 0 }), 'bottom');
 });
+
+test('キー操作: 大文字でも同じ操作になり、割り当ての無いキーは何もしない', () => {
+    const { findPlayShortcut } = app('findPlayShortcut');
+    assert.equal(findPlayShortcut('T').action, 'nextTurn');
+    assert.equal(findPlayShortcut(' ').action, 'nextStep');
+    assert.equal(findPlayShortcut('g').action, 'graveyard');
+    assert.equal(findPlayShortcut('?').action, 'help');
+    assert.equal(findPlayShortcut('q'), null);
+});

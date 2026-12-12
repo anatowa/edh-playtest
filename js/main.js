@@ -149,6 +149,8 @@ window.addEventListener('DOMContentLoaded', () => {
     // 手札の扇形は幅から計算しているので、ウィンドウの大きさが変わったら並べ直す
     window.addEventListener('resize', layoutHandFan);
     window.addEventListener('resize', fitBattlefieldRows);
+    // キー操作の一覧は、外側をクリックしたら閉じる
+    document.addEventListener('click', handleShortcutHelpOutsideClick);
 
     // 保存済みのデッキをそのまま表示する
     const initialList = (document.getElementById('deckInput') || {}).value || '';

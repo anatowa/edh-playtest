@@ -2019,3 +2019,35 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 /* 一人回しでは、画像が出ないカードの名前を大きく読めるようにする */
 #viewPlay .card-placeholder { font-size: max(11px, calc(var(--card-w) * 0.06)); }
 #viewPlay .card-placeholder .ph-name { font-size: max(11px, calc(var(--card-w) * 0.09)); font-weight: 700; color: var(--text); }
+
+/* キー操作の一覧。手札の見出しのボタンのすぐ上に出す */
+.shortcut-help {
+    position: absolute;
+    left: 14px;
+    bottom: calc(100% + 10px);
+    z-index: 80;
+    min-width: 330px;
+    padding: 14px 16px;
+    background: rgba(18, 22, 30, 0.97);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
+}
+.shortcut-help[hidden] { display: none; }
+.shortcut-title { font-size: 15px; font-weight: 800; margin-bottom: 10px; color: #fff; }
+.shortcut-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 15px; color: var(--text); }
+.shortcut-row kbd {
+    flex: none;
+    min-width: 58px;
+    padding: 3px 8px;
+    box-sizing: border-box;
+    text-align: center;
+    font-family: inherit; font-size: 14px; font-weight: 700;
+    color: #fff;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-bottom-width: 3px;
+    border-radius: 6px;
+}
+/* 狭い画面（スマートフォン）はキーボードが無いので出さない */
+@media (max-width: 700px) { #shortcutHelpBtn, .shortcut-help { display: none; } }

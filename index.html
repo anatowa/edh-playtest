@@ -231,10 +231,10 @@
             <div class="top-spacer"></div>
             <div class="peek-group">
                 <input type="number" id="peekCountInput" value="3" min="1" max="20" title="上から見る枚数（Enter で開く）" onkeydown="if (event.key === 'Enter') { event.preventDefault(); openPeekModal(); }">
-                <button class="secondary-btn" onclick="openPeekModal()" title="山札の上から指定枚数を見て、手札・墓地・上下へ振り分ける">👀 枚 上から見る</button>
+                <button class="secondary-btn" onclick="openPeekModal()" title="山札の上から指定枚数を見て、手札・墓地・上下へ振り分ける（キー: P）">👀 枚 上から見る</button>
             </div>
-            <button class="secondary-btn" onclick="openSearchModal()" title="山札の中身を確認して手札や戦場へ（閉じるとシャッフル）">📚 山札サーチ</button>
-            <button class="secondary-btn gold" onclick="openTokenModal()" title="トークンを戦場に出す">🪙 トークン生成</button>
+            <button class="secondary-btn" onclick="openSearchModal()" title="山札の中身を確認して手札や戦場へ（閉じるとシャッフル。キー: S）">📚 山札サーチ</button>
+            <button class="secondary-btn gold" onclick="openTokenModal()" title="トークンを戦場に出す（キー: K）">🪙 トークン生成</button>
             <button class="secondary-btn danger" onclick="confirmResetGame()" title="初手7枚を引き直して最初からやり直す">🔄 ゲームリセット</button>
         </div>
 
@@ -274,11 +274,13 @@
                         <button class="opening-btn keep" onclick="keepOpeningHand()" title="この手札で始める">✅ キープ</button>
                         <button class="opening-btn mull" onclick="mulligan()" title="手札を山札に混ぜて7枚引き直す">🔄 マリガン</button>
                     </div>
+                    <div class="shortcut-help" id="shortcutHelp" hidden></div>
                     <div class="hand-main">
                         <div class="zone-header">
                             <span class="hand-head">
                                 <span>✋ 手札 <span id="handCount" class="count">(0)</span></span>
                                 <span id="handOverNote" class="hand-over-note" hidden></span>
+                                <button class="head-btn" id="shortcutHelpBtn" onclick="toggleShortcutHelp()" title="キーボードで操作できるキーの一覧">⌨ キー操作 <kbd>?</kbd></button>
                             </span>
                             <span class="hint">ダブルクリックで戦場へ ／ ドラッグで戦場・墓地・追放へ ／ クリックで拡大</span>
                         </div>

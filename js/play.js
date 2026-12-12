@@ -189,23 +189,72 @@ function mulligan() {
     showToast('マリガン ' + mulliganCount + '回目: 7枚引き直しました');
 }
 
-// 一人回し画面のキーボードショートカット
+// 一人回し画面のキーボードショートカット。一覧（キー操作の小窓）もこの表から作る
+const PLAY_SHORTCUTS = [
+    { key: 't', label: 'T', action: 'nextTurn', text: 'メイン1へ進む（アンタップ＋1枚引く）' },
+    { key: ' ', label: 'Space', action: 'nextStep', text: '次のステップへ' },
+    { key: 'n', label: 'N', action: 'nextStep', text: '次のステップへ' },
+    { key: 'z', label: 'Z', action: 'undo', text: '1手戻す' },
+    { key: 'd', label: 'D', action: 'draw', text: '1枚引く' },
+    { key: 'u', label: 'U', action: 'untapAll', text: '全アンタップ' },
+    { key: 's', label: 'S', action: 'search', text: '山札サーチ' },
+    { key: 'p', label: 'P', action: 'peek', text: '山札の上を見る' },
+    { key: 'k', label: 'K', action: 'token', text: 'トークン生成' },
+    { key: 'g', label: 'G', action: 'graveyard', text: '墓地の一覧' },
+    { key: 'e', label: 'E', action: 'exile', text: '追放領域の一覧' },
+    { key: '?', label: '?', action: 'help', text: 'この一覧を出す／閉じる' }
+];
+
+function findPlayShortcut(key) {
+    const k = String(key || '').toLowerCase();
+    return PLAY_SHORTCUTS.find(s => s.key === k) || null;
+}
+
+function isShortcutHelpOpen() {
+    const box = document.getElementById('shortcutHelp');
+    return !!box && !box.hidden;
+}
+
+// キー操作の一覧の小窓を出す／閉じる。外側をクリックしても閉じる
+function toggleShortcutHelp(show) {
+    const box = document.getElementById('shortcutHelp');
+    if (!box) return;
+    const open = typeof show === 'boolean' ? show : box.hidden;
+    if (open) {
+        box.innerHTML = '<div class="shortcut-title">⌨ キー操作</div>' + PLAY_SHORTCUTS.map(s =>
+            '<div class="shortcut-row"><kbd>' + escapeHtml(s.label) + '</kbd><span>' + escapeHtml(s.text) + '</span></div>').join('');
+    }
+    box.hidden = !open;
+}
+
+function handleShortcutHelpOutsideClick(e) {
+    if (!isShortcutHelpOpen()) return;
+    if (e.target.closest('#shortcutHelp') || e.target.closest('#shortcutHelpBtn')) return;
+    toggleShortcutHelp(false);
+}
+
 function handlePlayShortcut(e) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const viewPlay = document.getElementById('viewPlay');
     if (!viewPlay || !viewPlay.classList.contains('active')) return;
+    if (e.key === 'Escape' && isShortcutHelpOpen()) { toggleShortcutHelp(false); return; }
     if (isAnyModalOpen()) return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (!masterCommander && (masterDeck || []).length === 0) return;
 
-    const key = e.key.toLowerCase();
-    if (key === 'd') drawCard();
-    else if (key === 'u') untapAll();
-    else if (key === 'n') nextStep();
-    else if (key === 't') nextTurn();
-    else if (key === 'z') undoPlay();
-    else return;
+    // 配列によっては Shift+/ が「/」のまま届くので、「?」として扱う
+    const shortcut = findPlayShortcut(e.key === '/' && e.shiftKey ? '?' : e.key);
+    if (!shortcut) return;
+    // ボタンにフォーカスが残っていると Space がそのボタンを押してしまうので、外してから処理する
+    if (shortcut.key === ' ' && tag === 'BUTTON') e.target.blur();
+    const actions = {
+        nextTurn: nextTurn, nextStep: nextStep, undo: undoPlay, draw: drawCard, untapAll: untapAll,
+        search: openSearchModal, peek: openPeekModal, token: openTokenModal,
+        graveyard: () => openZoneModal('graveyard'), exile: () => openZoneModal('exile'),
+        help: () => toggleShortcutHelp()
+    };
+    actions[shortcut.action]();
     e.preventDefault();
 }
 
