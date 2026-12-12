@@ -20,6 +20,7 @@ let library = [];
 let hand = [];
 let battlefield = [];
 let graveyard = [];
+let exile = [];
 let commanderInZone = true;
 let draggedCardUid = null;
 

@@ -110,6 +110,13 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const zoneModal = document.getElementById('zoneModal');
+    if (zoneModal) {
+        zoneModal.addEventListener('click', (e) => {
+            if (e.target === zoneModal) closeZoneModal();
+        });
+    }
+
     const searchModal = document.getElementById('searchModal');
     if (searchModal) {
         searchModal.addEventListener('click', (e) => {
@@ -138,10 +145,10 @@ window.addEventListener('DOMContentLoaded', () => {
     initHoverPreview();
     initPriceSearch();
 
-    if (document.getElementById('playGraveyardZone')) setupDropZone(document.getElementById('playGraveyardZone'), (e) => dropToZone(e, 'graveyard'));
-    if (document.getElementById('playHandZone')) setupDropZone(document.getElementById('playHandZone'), (e) => dropToZone(e, 'hand'));
-    if (document.getElementById('battlefieldNonLand')) setupDropZone(document.getElementById('battlefieldNonLand'), (e) => dropToBattlefieldRow(e, false));
-    if (document.getElementById('battlefieldLand')) setupDropZone(document.getElementById('battlefieldLand'), (e) => dropToBattlefieldRow(e, true));
+    setupPlayDragAndDrop();
+    // 手札の扇形は幅から計算しているので、ウィンドウの大きさが変わったら並べ直す
+    window.addEventListener('resize', layoutHandFan);
+    window.addEventListener('resize', fitBattlefieldRows);
 
     // 保存済みのデッキをそのまま表示する
     const initialList = (document.getElementById('deckInput') || {}).value || '';

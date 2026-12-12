@@ -181,7 +181,7 @@ function loadDeckData(opts) {
     const scrollArea = document.getElementById('previewScrollArea');
     if (lines.length === 0) {
         resetLoadedDeckState();
-        library = []; hand = []; battlefield = []; graveyard = []; topPeekCards = [];
+        library = []; hand = []; battlefield = []; graveyard = []; exile = []; topPeekCards = [];
         renderBuilderEmptyState();
         if (!silent) showToast('メインデッキリストを入力してください', 'warn');
         return;
@@ -279,7 +279,7 @@ function loadDeckData(opts) {
         currentFilterType = 'all';
         currentTagFilter = 'all';
         renderBuilderPreview();
-        library = []; hand = []; battlefield = []; graveyard = []; topPeekCards = [];
+        library = []; hand = []; battlefield = []; graveyard = []; exile = []; topPeekCards = [];
         if (migrateRoles) {
             deckEntry.rolesRuleVersion = ROLE_RULE_VERSION;
             saveDecksToStorage();

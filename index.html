@@ -164,11 +164,6 @@
                 <span class="phase-badge" id="step-cleanup" onclick="setStep('cleanup')">クリーンアップ</span>
             </div>
 
-            <div class="turn-actions">
-                <button class="secondary-btn accent" onclick="nextStep()" title="次のステップへ進む">次へ ➡<kbd>N</kbd></button>
-                <button class="secondary-btn gold" onclick="nextTurn()" title="次のターンへ進む">次のターンへ ⏩<kbd>T</kbd></button>
-            </div>
-
             <div class="top-spacer"></div>
 
             <!-- 対戦相手ライフ管理エリア -->
@@ -183,25 +178,9 @@
         </div>
 
         <div class="play-toolbar">
-            <button class="secondary-btn" onclick="drawCard()" title="山札の上から1枚引く">🃏 1枚引く<kbd>D</kbd></button>
-            <button class="secondary-btn" onclick="untapAll()" title="戦場のカードをすべてアンタップ">⚡ 全アンタップ<kbd>U</kbd></button>
-            <div class="toolbar-sep"></div>
-            <div class="peek-group">
-                <input type="number" id="peekCountInput" value="3" min="1" max="20" title="上から見る枚数">
-                <button class="secondary-btn" onclick="openPeekModal()" title="山札の上から指定枚数を見て、手札・墓地・上下へ振り分ける">👀 枚 上から見る</button>
-            </div>
-            <button class="secondary-btn" onclick="openSearchModal()" title="山札の中身を確認して手札や戦場へ（閉じるとシャッフル）">📚 山札サーチ</button>
-            <button class="secondary-btn gold" onclick="openTokenModal()">🪙 トークン生成</button>
-            <div class="top-spacer"></div>
-            <button class="secondary-btn danger" onclick="confirmResetGame()" title="初手7枚を引き直して最初からやり直す">🔄 ゲームリセット</button>
-        </div>
-
-        <div class="play-main-layout">
-            <div class="play-sidebar">
-                <div class="panel-title">
-                    <span>🎯 マナプール</span>
-                    <button onclick="clearMana()" title="マナプールを空にする">クリア</button>
-                </div>
+            <!-- マナプールと統率者税。戦場を広く取るため、左のパネルではなくこの行に並べる -->
+            <div class="mana-block">
+                <span class="bar-label">🎯 マナ<b id="manaTotal" title="マナプールの合計">0</b></span>
                 <div class="mana-grid">
                     <div class="mana-cell" id="manaCellW">
                         <i class="ms ms-w ms-cost"></i>
@@ -240,44 +219,89 @@
                         <button class="mana-btn" onclick="adjustMana('c', 1)" title="無色マナ +1">＋</button>
                     </div>
                 </div>
-
-                <div class="panel-title"><span>👑 統率者税</span></div>
-                <div class="tax-row">
-                    <span>唱えた回数: <b id="commanderTaxCount">0回</b></span>
-                    <span id="commanderTaxCost">追加: 0マナ</span>
-                </div>
-                <div class="btn-row">
-                    <button class="secondary-btn" onclick="adjustCommanderTax(-1)">−2マナ</button>
-                    <button class="secondary-btn" onclick="adjustCommanderTax(1)">＋2マナ</button>
-                </div>
-
-                <div class="panel-title"><span>👑 統率者領域</span></div>
-                <div id="playCommanderZone"></div>
-
-                <div class="panel-title">
-                    <span>🪦 墓地 <span id="graveyardCount" class="count">(0)</span></span>
-                </div>
-                <div id="playGraveyardZone" class="battlefield-row" data-empty="ここへドラッグで墓地へ"></div>
+                <button class="bar-link" id="manaClearBtn" onclick="clearMana()" title="マナプールを空にする">クリア</button>
             </div>
+            <div class="tax-block" title="統率者を唱えた回数と、追加で必要なマナ">
+                <span class="bar-label">👑 統率者税</span>
+                <b id="commanderTaxCount">0回</b>
+                <span id="commanderTaxCost">追加: 0マナ</span>
+                <button class="mana-btn" onclick="adjustCommanderTax(-1)" title="唱えた回数を1減らす">−</button>
+                <button class="mana-btn" onclick="adjustCommanderTax(1)" title="唱えた回数を1増やす">＋</button>
+            </div>
+            <div class="top-spacer"></div>
+            <div class="peek-group">
+                <input type="number" id="peekCountInput" value="3" min="1" max="20" title="上から見る枚数（Enter で開く）" onkeydown="if (event.key === 'Enter') { event.preventDefault(); openPeekModal(); }">
+                <button class="secondary-btn" onclick="openPeekModal()" title="山札の上から指定枚数を見て、手札・墓地・上下へ振り分ける">👀 枚 上から見る</button>
+            </div>
+            <button class="secondary-btn" onclick="openSearchModal()" title="山札の中身を確認して手札や戦場へ（閉じるとシャッフル）">📚 山札サーチ</button>
+            <button class="secondary-btn gold" onclick="openTokenModal()" title="トークンを戦場に出す">🪙 トークン生成</button>
+            <button class="secondary-btn danger" onclick="confirmResetGame()" title="初手7枚を引き直して最初からやり直す">🔄 ゲームリセット</button>
+        </div>
 
+        <div class="play-main-layout">
             <div class="play-board-area">
-                <div class="battlefield-zone">
-                    <div class="zone-header">
-                        <span>⚔️ 戦場 <span id="battlefieldCount" class="count">(0)</span> <span class="hint">— クリックでタップ / ホバーで操作 / 長押しで操作ボタン固定</span></span>
-                        <span id="playDeckCount">山札残り: 0枚</span>
+                <div class="board-row">
+                    <!-- 統率者領域・墓地・追放領域は、戦場の左に縦に並べる。墓地と追放は一番上の1枚を山として見せる -->
+                    <div class="side-zones">
+                        <div class="side-zone">
+                            <div class="zone-header"><span>👑 統率者領域</span></div>
+                            <div id="playCommanderZone"></div>
+                        </div>
+                        <div class="side-zone">
+                            <div class="zone-header"><span>🪦 墓地 <span id="graveyardCount" class="count">(0)</span></span></div>
+                            <div id="playGraveyardZone" class="pile-zone" data-empty="ここへドラッグで墓地へ"></div>
+                        </div>
+                        <div class="side-zone">
+                            <div class="zone-header"><span>🌀 追放 <span id="exileCount" class="count">(0)</span></span></div>
+                            <div id="playExileZone" class="pile-zone" data-empty="ここへドラッグで追放"></div>
+                        </div>
                     </div>
-                    <div class="battlefield-row" id="battlefieldNonLand" data-empty="土地以外のパーマネントを手札からここへドラッグ"></div>
+                    <div class="battlefield-zone">
+                        <div class="zone-header">
+                            <span>⚔️ 戦場 <span id="battlefieldCount" class="count">(0)</span> <span class="hint">— クリックでタップ / ホバーで操作 / 長押しで操作ボタン固定</span></span>
+                            <span id="playDeckCount">山札残り: 0枚</span>
+                        </div>
+                        <div class="battlefield-row" id="battlefieldNonLand" data-empty="土地以外のパーマネントを手札からここへドラッグ"></div>
 
-                    <div class="zone-header"><span>🏔️ 土地</span></div>
-                    <div class="battlefield-row" id="battlefieldLand" data-empty="土地を手札からここへドラッグ"></div>
+                        <div class="zone-header"><span>🏔️ 土地</span></div>
+                        <div class="battlefield-row" id="battlefieldLand" data-empty="土地を手札からここへドラッグ"></div>
+                    </div>
                 </div>
-
                 <div class="hand-area">
-                    <div class="zone-header">
-                        <span>✋ 手札 <span id="handCount" class="count">(0)</span></span>
-                        <span class="hint">ドラッグで戦場・墓地へ ／ ホバーでボタン表示</span>
+                    <div class="hand-main">
+                        <div class="zone-header">
+                            <span class="hand-head">
+                                <span>✋ 手札 <span id="handCount" class="count">(0)</span></span>
+                                <button class="head-btn" id="mulliganBtn" onclick="mulligan()" title="手札を山札に混ぜて7枚引き直す（第1ターンだけ）">🔄 マリガン</button>
+                            </span>
+                            <span class="hint">ダブルクリックで戦場へ ／ ドラッグで戦場・墓地・追放へ ／ クリックで拡大</span>
+                        </div>
+                        <div class="hand-zone" id="playHandZone" data-empty="手札はありません"></div>
                     </div>
-                    <div class="hand-zone" id="playHandZone" data-empty="手札はありません"></div>
+                    <!-- よく使う操作。マウスを動かす距離が短くなるよう、手札の右（画面の右下）に大きく置く -->
+                    <!-- 右下の操作ボタン。いちばんよく押す「メイン1へ」を大きく、その下に「次へ」と「1手戻す」、
+                         自動で済むようになった「1枚引く」「全アンタップ」は小さく並べる -->
+                    <div class="play-dock">
+                        <button class="dock-btn turn" onclick="nextTurn()" title="メイン1へ進む（マナを空にして、全アンタップし、1枚引く）。メイン1以降にいるときは次のターンへ進む">
+                            <span class="dock-label"><span id="dockTurnLabel">メイン1へ ⏩</span><kbd>T</kbd></span>
+                            <span class="dock-sub">アンタップ＋1枚引く</span>
+                        </button>
+                        <button class="dock-btn step" onclick="nextStep()" title="次のステップへ進む">
+                            <span class="dock-label">次へ ➡<kbd>N</kbd></span>
+                            <span class="dock-sub" id="dockNextStep"></span>
+                        </button>
+                        <button class="dock-btn undo" id="undoBtn" onclick="undoPlay()" title="直前の操作を取り消す" disabled>
+                            <span class="dock-label">↩ 1手戻す<kbd>Z</kbd></span>
+                        </button>
+                        <button class="dock-btn small draw" id="dockDrawBtn" onclick="drawCard()" title="山札の上から1枚引く">
+                            <span class="dock-label">🃏 1枚引く<kbd>D</kbd></span>
+                            <span class="dock-sub" id="dockDeckCount">山札 0枚</span>
+                        </button>
+                        <button class="dock-btn small untap" id="dockUntapBtn" onclick="untapAll()" title="戦場のカードをすべてアンタップ">
+                            <span class="dock-label">⚡ 全アンタップ<kbd>U</kbd></span>
+                            <span class="dock-sub" id="dockTappedCount">タップ中 0枚</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div id="playEmptyState">
@@ -471,31 +495,37 @@
 
     <!-- トークン生成モーダル -->
     <div class="modal-overlay" id="tokenModal">
-        <div class="modal-card sm">
+        <div class="modal-card token">
             <div class="modal-head">
                 <b>🪙 トークン生成</b>
                 <button class="icon-btn" onclick="closeTokenModal()" title="閉じる">✕</button>
             </div>
             <div class="modal-body">
                 <div class="field">
-                    <label class="field-label" for="tokenNameInput">トークン名（例: 宝物、2/2 ゾンビ、手掛かり）</label>
-                    <input type="text" id="tokenNameInput" placeholder="トークン名を入力">
-                    <div class="chip-row">
-                        <button class="mini-btn" onclick="setTokenPreset('宝物', false)">宝物</button>
-                        <button class="mini-btn" onclick="setTokenPreset('手掛かり', false)">手掛かり</button>
-                        <button class="mini-btn" onclick="setTokenPreset('食物', false)">食物</button>
-                        <button class="mini-btn" onclick="setTokenPreset('1/1 人間', false)">1/1 人間</button>
-                        <button class="mini-btn" onclick="setTokenPreset('2/2 ゾンビ', false)">2/2 ゾンビ</button>
-                    </div>
+                    <div class="field-label">よく使うトークン（押すと下の名前に入ります）</div>
+                    <div class="token-presets" id="tokenPresetGrid"></div>
                 </div>
-                <div class="inline-row">
-                    <label>生成数 <input type="number" id="tokenCountInput" value="1" min="1" max="50" style="width:64px;"></label>
-                    <label><input type="checkbox" id="tokenIsLandInput"> 土地として戦場に出す</label>
+                <div class="field">
+                    <label class="field-label" for="tokenNameInput">トークン名（自由に書き換えられます）</label>
+                    <input type="text" id="tokenNameInput" placeholder="例: 宝物、2/2 ゾンビ" autocomplete="off" oninput="updateTokenModal()" onkeydown="handleTokenKey(event)">
+                </div>
+                <div class="token-options">
+                    <div class="token-count">
+                        <span class="field-label">生成数</span>
+                        <button class="count-btn" onclick="adjustTokenCount(-1)" title="1 減らす">−</button>
+                        <input type="number" id="tokenCountInput" value="1" min="1" max="50" oninput="updateTokenModal()" onkeydown="handleTokenKey(event)">
+                        <button class="count-btn" onclick="adjustTokenCount(1)" title="1 増やす">＋</button>
+                        <button class="count-quick" onclick="setTokenCount(2)">2</button>
+                        <button class="count-quick" onclick="setTokenCount(3)">3</button>
+                        <button class="count-quick" onclick="setTokenCount(5)">5</button>
+                        <button class="count-quick" onclick="setTokenCount(10)">10</button>
+                    </div>
+                    <label class="token-land"><input type="checkbox" id="tokenIsLandInput"> 土地の段に出す</label>
                 </div>
             </div>
             <div class="modal-foot">
                 <button class="secondary-btn" onclick="closeTokenModal()">キャンセル</button>
-                <button class="primary-btn" onclick="createTokensToBattlefield()">戦場に生成する</button>
+                <button class="primary-btn" id="tokenCreateBtn" onclick="createTokensToBattlefield()">戦場に生成する</button>
             </div>
         </div>
     </div>
@@ -513,34 +543,54 @@
 
     <!-- ライブラリー上部確認・操作モーダル -->
     <div class="modal-overlay" id="peekModal">
-        <div class="modal-card lg">
+        <div class="modal-card peek">
             <div class="modal-head">
                 <div>
-                    <b>👀 ライブラリー上部操作</b>
+                    <b>👀 山札の上を見る</b>
                     <div id="peekInfoText" class="sub"></div>
                 </div>
+                <button class="icon-btn" onclick="closePeekModal()" title="閉じる（残りは山札の上に戻す）">✕</button>
+            </div>
+            <div class="modal-body" id="peekCardGrid"></div>
+            <div class="modal-foot peek-foot">
+                <span class="peek-foot-label">残りのカードを</span>
+                <button class="secondary-btn" onclick="peekAllToBottom()" title="左のカードから順に山札の下へ送る">山札の下へ</button>
+                <button class="secondary-btn" onclick="peekAllShuffle()" title="山札に戻して、山札全体をシャッフルする">戻してシャッフル</button>
+                <button class="primary-btn" onclick="peekAllToTop()" title="いまの並びのまま山札の上に戻す（左が一番上）">山札の上に戻して閉じる</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 墓地・追放領域の一覧モーダル -->
+    <div class="modal-overlay" id="zoneModal">
+        <div class="modal-card search zone">
+            <div class="modal-head">
+                <div>
+                    <b id="zoneModalTitle">🪦 墓地</b>
+                    <div class="sub" id="zoneModalSub"></div>
+                </div>
                 <div class="head-actions">
-                    <button class="secondary-btn" onclick="peekAllToTop()">残りを山札の上へ</button>
-                    <button class="secondary-btn" onclick="peekAllToBottom()">残りを山札の下へ</button>
-                    <button class="secondary-btn" onclick="peekAllShuffle()">残りを戻してシャッフル</button>
-                    <button class="secondary-btn accent" onclick="closePeekModal()">完了して閉じる</button>
+                    <button class="secondary-btn accent" onclick="closeZoneModal()">閉じる</button>
                 </div>
             </div>
-            <div class="modal-body grid" id="peekCardGrid"></div>
+            <div class="modal-body grid big-card-grid" id="zoneCardGrid"></div>
         </div>
     </div>
 
     <!-- 山札サーチモーダル -->
     <div class="modal-overlay" id="searchModal">
-        <div class="modal-card lg tall">
+        <div class="modal-card search">
             <div class="modal-head">
                 <div>
                     <b>📚 山札サーチ / 一覧確認</b>
-                    <div class="sub">カード下のボタンで手札や戦場へ移動できます。閉じると山札をシャッフルします。</div>
+                    <div class="sub">カード下のボタンで手札や戦場へ移動できます。閉じると山札をシャッフルします。<span id="searchCountText"></span></div>
                 </div>
-                <button class="secondary-btn accent" onclick="closeSearchModal()">閉じる (シャッフル)</button>
+                <div class="head-actions">
+                    <input type="text" id="searchFilterInput" placeholder="🔎 カード名・タイプで絞り込み" oninput="renderSearchGrid()" autocomplete="off">
+                    <button class="secondary-btn accent" onclick="closeSearchModal()">閉じる (シャッフル)</button>
+                </div>
             </div>
-            <div class="modal-body grid" id="searchCardGrid"></div>
+            <div class="modal-body grid big-card-grid" id="searchCardGrid"></div>
         </div>
     </div>
 

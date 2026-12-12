@@ -57,7 +57,7 @@ function isModalOpen(id) {
 }
 
 function isAnyModalOpen() {
-    return ['dialogModal', 'imageModal', 'manaSimInfoModal', 'handSimModal', 'openingHandModal', 'imageAssignModal', 'attachModal', 'tokenModal', 'swapModal', 'tagModal', 'peekModal', 'searchModal'].some(isModalOpen);
+    return ['dialogModal', 'imageModal', 'manaSimInfoModal', 'handSimModal', 'openingHandModal', 'imageAssignModal', 'attachModal', 'tokenModal', 'swapModal', 'tagModal', 'peekModal', 'searchModal', 'zoneModal'].some(isModalOpen);
 }
 
 // Esc では一番手前に出ているものだけを閉じる
@@ -74,6 +74,7 @@ function closeTopmostModal() {
     if (isModalOpen('tagModal')) { closeTagModal(); return; }
     if (isModalOpen('peekModal')) { closePeekModal(); return; }
     if (isModalOpen('searchModal')) { closeSearchModal(); return; }
+    if (isModalOpen('zoneModal')) { closeZoneModal(); return; }
 }
 
 // 一人回し画面でカードにカーソルを置くと拡大プレビューを出す
@@ -91,6 +92,8 @@ function initHoverPreview() {
     document.addEventListener('mouseover', (e) => {
         const t = e.target;
         if (!(t instanceof HTMLImageElement) || !t.closest('#viewPlay .card-visual')) return;
+        // 手札はカーソルを置くとカード自体が大きくせり上がるので、プレビューは出さない
+        if (t.closest('.hand-zone')) return;
         clearTimeout(timer);
         timer = setTimeout(() => {
             if (!t.isConnected || draggedCardUid || isAnyModalOpen()) return;
@@ -99,11 +102,7 @@ function initHoverPreview() {
             const w = 300, h = 418, gap = 16;
             let left = r.right + gap;
             let top = r.top + r.height / 2 - h / 2;
-            if (t.closest('.hand-zone')) {
-                // 手札は横に並ぶので、隣のカードを隠さないよう上側に出す
-                left = r.left + r.width / 2 - w / 2;
-                top = r.top - gap - h;
-            } else if (left + w > window.innerWidth - 8) {
+            if (left + w > window.innerWidth - 8) {
                 left = r.left - gap - w;
             }
             left = Math.min(Math.max(8, left), window.innerWidth - w - 8);
@@ -150,5 +149,8 @@ function switchTab(tabName) {
         if ((masterCommander || validCards.length > 0) && library.length === 0 && hand.length === 0 && battlefield.length === 0) {
             startNewGame();
         }
+        // 別のタブを表示している間は手札の幅が測れないので、表示したときに並べ直す
+        layoutHandFan();
+        fitBattlefieldRows();
     }
 }
