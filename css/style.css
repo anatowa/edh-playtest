@@ -1217,14 +1217,14 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 
 /* タップ：少し傾けて暗くし、印を重ねる。幅を変えないので、タップしても並びがずれない */
 .battlefield-card.tapped .card-visual,
-.card-stack.tapped .stack-ghost { transform: rotate(12deg) scale(0.93); filter: brightness(0.5) saturate(0.6); }
+.card-stack.tapped .stack-ghost { transform: rotate(12deg) scale(0.93); filter: brightness(0.62) saturate(0.7); }
 .battlefield-card.tapped .card-frame::after {
     content: '↷';
     position: absolute;
     left: 50%;
     top: 50%;
-    width: calc(var(--card-w) * 0.36);
-    height: calc(var(--card-w) * 0.36);
+    width: calc(var(--card-w) * 0.28);
+    height: calc(var(--card-w) * 0.28);
     transform: translate(-50%, -50%);
     display: grid;
     place-items: center;
@@ -1232,7 +1232,7 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
     background: rgba(8, 10, 14, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.5);
     color: #fff;
-    font-size: calc(var(--card-w) * 0.26);
+    font-size: calc(var(--card-w) * 0.2);
     line-height: 1;
     pointer-events: none;
     transition: opacity 0.15s;
@@ -2116,7 +2116,8 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .deck-tile.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 /* カード画像の絵の部分だけを切り出して見せる */
 .deck-tile-art { flex: none; width: 96px; height: 72px; border-radius: 7px; overflow: hidden; background: repeating-linear-gradient(135deg, #1d2330 0 8px, #222938 8px 16px); }
-.deck-tile-art img { width: 100%; height: 190%; object-fit: cover; object-position: 50% 22%; display: block; }
+/* カード画像を少し拡大して上へずらし、名前の帯と枠を外して絵だけが見えるようにする */
+.deck-tile-art img { width: 125%; max-width: none; margin-left: -12.5%; display: block; transform: translateY(-11.3%); }
 .deck-tile-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; justify-content: center; }
 .deck-tile-name { font-size: 14.5px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck-tile-commander { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
