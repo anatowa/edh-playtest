@@ -31,6 +31,7 @@
                     <div class="side-label">デッキ</div>
                     <div class="deck-selector-row">
                         <select id="deckSelector" onchange="switchSelectedDeck()" title="デッキを切り替える"></select>
+                        <button class="icon-btn" onclick="openDeckLibrary()" title="デッキの一覧（統率者・固有色・枚数を見て選ぶ）">🗂️</button>
                         <button class="icon-btn" onclick="createNewDeck()" title="新規デッキ">➕</button>
                         <button class="icon-btn" onclick="renameCurrentDeck()" title="名前変更">✏️</button>
                         <button class="icon-btn" onclick="copyDeckShareUrl()" title="このデッキの共有 URL をコピー">🔗</button>
@@ -103,6 +104,7 @@
                     <div class="deck-total">
                         総枚数 <span id="totalDeckCount">0</span>
                     </div>
+                    <button class="deck-rule-warn" id="deckRuleWarn" hidden onclick="toggleRuleIssueFilter()" title="統率者の固有色から外れているカードや、同じ名前で2枚以上入っているカードがあります。クリックでそのカードだけ表示"></button>
                     <div class="badge-row">
                         <div class="stat-badge active" id="badge-all" onclick="filterCardType('all')">すべて <span id="statAll">0</span></div>
                         <div class="stat-badge" id="badge-land" onclick="filterCardType('land')">土地 <span id="statLand">0</span></div>
@@ -114,6 +116,36 @@
                         <div class="stat-badge" id="badge-planeswalker" onclick="filterCardType('planeswalker')">PW <span id="statPlaneswalker">0</span></div>
                     </div>
                     <button class="secondary-btn accent" id="bulkFetchBtn" style="display:none;" onclick="fetchMissingCardData()" title="画像やカード情報（タイプ・マナコスト）が未取得のカードを Scryfall から名前の完全一致で検索して、まとめて設定します。設定済みの画像は変更しません"></button>
+                </div>
+
+                <!-- カード名・色での絞り込みと並べ替え（表示だけに効き、デッキリストは変えない） -->
+                <div class="deck-tools-row" id="deckToolsRow" style="display:none;">
+                    <input type="search" id="deckNameFilter" placeholder="🔎 デッキ内をカード名で絞り込み" oninput="setDeckNameFilter(this.value)" autocomplete="off">
+                    <span class="color-filter-row">
+                        <span class="filter-label">色</span>
+                        <button class="color-filter-btn" data-color="W" onclick="filterByColor('W')" title="白のマナ・コストを含むカード"><i class="ms ms-w ms-cost"></i></button>
+                        <button class="color-filter-btn" data-color="U" onclick="filterByColor('U')" title="青のマナ・コストを含むカード"><i class="ms ms-u ms-cost"></i></button>
+                        <button class="color-filter-btn" data-color="B" onclick="filterByColor('B')" title="黒のマナ・コストを含むカード"><i class="ms ms-b ms-cost"></i></button>
+                        <button class="color-filter-btn" data-color="R" onclick="filterByColor('R')" title="赤のマナ・コストを含むカード"><i class="ms ms-r ms-cost"></i></button>
+                        <button class="color-filter-btn" data-color="G" onclick="filterByColor('G')" title="緑のマナ・コストを含むカード"><i class="ms ms-g ms-cost"></i></button>
+                        <button class="color-filter-btn" data-color="C" onclick="filterByColor('C')" title="色マナを含まないカード（土地を除く）"><i class="ms ms-c ms-cost"></i></button>
+                    </span>
+                    <span class="stat-badge active" id="deckCmcChip" hidden onclick="filterByCmc(currentCmcFilter)" title="マナカーブの棒で絞り込み中。クリックで解除"></span>
+                    <span class="deck-tools-spacer"></span>
+                    <button class="secondary-btn" id="deckFilterClearBtn" hidden onclick="clearDeckFilters()">✕ 絞り込みを解除</button>
+                    <span class="view-mode-group" title="メインデッキの見せ方">
+                        <button class="view-mode-btn active" data-mode="grid" onclick="setDeckViewMode('grid')" title="カード画像を並べる">▦ 画像</button>
+                        <button class="view-mode-btn" data-mode="list" onclick="setDeckViewMode('list')" title="名前とマナ・コストだけを並べて、デッキ全体を一度に見る">☰ リスト</button>
+                    </span>
+                    <span class="deck-sort-group">
+                    <label class="filter-label" for="deckSortSelect">並び順</label>
+                    <select id="deckSortSelect" onchange="setDeckSortMode(this.value)" title="表示の順番だけを変えます（デッキリストの順番は変わりません）">
+                        <option value="list">リスト順</option>
+                        <option value="cmc">マナ総量順</option>
+                        <option value="type">タイプ順</option>
+                        <option value="name">名前順</option>
+                    </select>
+                    </span>
                 </div>
 
                 <!-- アーキタイプ・役割フィルタ -->
@@ -570,6 +602,23 @@
     </div>
 
     <!-- 墓地・追放領域の一覧モーダル -->
+    <div class="modal-overlay" id="deckLibraryModal" onclick="if (event.target === this) closeDeckLibrary()">
+        <div class="modal-card lg deck-library">
+            <div class="modal-head">
+                <div>
+                    <b>🗂️ デッキの一覧</b>
+                    <div class="sub" id="deckLibrarySub"></div>
+                </div>
+                <div class="head-actions">
+                    <input type="text" id="deckLibraryFilter" placeholder="デッキ名・統率者名で絞り込み" oninput="renderDeckLibrary()">
+                    <button class="secondary-btn" onclick="createNewDeckFromLibrary()">➕ 新規デッキ</button>
+                    <button class="secondary-btn accent" onclick="closeDeckLibrary()">閉じる</button>
+                </div>
+            </div>
+            <div class="modal-body deck-library-grid" id="deckLibraryGrid"></div>
+        </div>
+    </div>
+
     <div class="modal-overlay" id="zoneModal">
         <div class="modal-card search zone">
             <div class="modal-head">

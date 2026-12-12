@@ -276,6 +276,163 @@ function classifyCardType(typeLine) {
     return 'other';
 }
 
+// マナ・コストに含まれる色（W/U/B/R/G）。混成マナはどちらの色も数える
+function cardCostColors(manaCost) {
+    const found = [];
+    (String(manaCost || '').toUpperCase().match(/\{[^}]*\}/g) || []).forEach(sym => {
+        ['W', 'U', 'B', 'R', 'G'].forEach(c => { if (sym.includes(c) && !found.includes(c)) found.push(c); });
+    });
+    return found;
+}
+
+// カードの固有色。マナ・コストとルール文のマナ・シンボル（注釈文は除く）、基本土地タイプ、裏面から求める。
+// 色指標だけで色が決まるカードは拾えない（その場合は「固有色外」を見逃すだけで、誤って警告はしない）
+function cardColorIdentity(card) {
+    const found = [];
+    const scan = (text) => {
+        (String(text || '').toUpperCase().match(/\{[^}]*\}/g) || []).forEach(sym => {
+            const parts = sym.replace(/[{}]/g, '').split('/');
+            ['W', 'U', 'B', 'R', 'G'].forEach(c => { if (parts.includes(c) && !found.includes(c)) found.push(c); });
+        });
+    };
+    const scanFace = (face) => {
+        if (!face) return;
+        scan(face.manaCost);
+        scan(String(face.oracleText || '').replace(/\([^)]*\)/g, ' '));
+        const types = String(face.typeLine || '').toLowerCase();
+        [['plains', 'W'], ['island', 'U'], ['swamp', 'B'], ['mountain', 'R'], ['forest', 'G']].forEach(([word, c]) => {
+            if (new RegExp('\\b' + word + '\\b').test(types) && !found.includes(c)) found.push(c);
+        });
+    };
+    scanFace(card);
+    scanFace(card && card.backFace);
+    return ['W', 'U', 'B', 'R', 'G'].filter(c => found.includes(c));
+}
+
+// 統率者戦の決まりごとに合わないカードを探す。
+// offColor: 統率者の固有色から外れているカード名、duplicates: 2枚以上入っているカード名（基本土地と「何枚でも入れられる」カードは除く）
+function findDeckRuleIssues(commander, deck) {
+    const offColor = [];
+    const duplicates = [];
+    const cards = deck || [];
+    if (commander && hasCardData(commander)) {
+        const allowed = cardColorIdentity(commander);
+        cards.forEach(c => {
+            if (!hasCardData(c) || offColor.includes(c.name)) return;
+            if (cardColorIdentity(c).some(col => !allowed.includes(col))) offColor.push(c.name);
+        });
+    }
+    const counts = {};
+    cards.concat(commander ? [commander] : []).forEach(c => { counts[c.name] = (counts[c.name] || 0) + 1; });
+    cards.forEach(c => {
+        if (counts[c.name] < 2 || duplicates.includes(c.name)) return;
+        const anyNumber = /\bbasic\b/i.test(c.typeLine || '') || /a deck can have/i.test(c.oracleText || '');
+        if (!anyNumber) duplicates.push(c.name);
+    });
+    return { offColor, duplicates };
+}
+
+// 保存してあるデッキ1つ分の見出し（統率者名、枚数、固有色、統率者の画像）を、リストと保存済みのカード情報から作る。
+// colors は統率者のカード情報が未取得なら null
+function summarizeSavedDeck(deck) {
+    const lines = String((deck && deck.list) || '').split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    const commander = lines.length ? lines[0].replace(/^\d+\s*/, '') : '';
+    let count = 0;
+    lines.forEach(line => {
+        const m = line.match(/^(\d+)\s+\S/);
+        count += m ? Math.max(1, Math.min(99, parseInt(m[1], 10))) : 1;
+    });
+    const data = (deck && deck.customCardData && deck.customCardData[commander]) || null;
+    const known = !!(data && (data.typeLine || data.manaCost));
+    return {
+        commander: commander,
+        count: count,
+        colors: known ? cardColorIdentity(data) : null,
+        imageUrl: (data && data.imageUrl) || ''
+    };
+}
+
+// マナカーブの区分（0〜5 と 6以上）
+function manaValueBucket(cmc) {
+    const v = Math.floor(cmc || 0);
+    return v >= 6 ? '6+' : String(Math.max(0, v));
+}
+
+// マナカーブ。土地を除き、クリーチャーとそれ以外に分けて数える
+function buildManaCurve(cards) {
+    const curve = {};
+    ['0', '1', '2', '3', '4', '5', '6+'].forEach(k => { curve[k] = { creature: 0, other: 0 }; });
+    (cards || []).forEach(c => {
+        const type = classifyCardType(c.typeLine);
+        if (type === 'land') return;
+        curve[manaValueBucket(c.cmc)][type === 'creature' ? 'creature' : 'other']++;
+    });
+    return curve;
+}
+
+// デッキ一覧に出すカードを絞り込む。f: { type, tag, name, cmc, color }（'all' と空文字は絞り込まない）
+function filterDeckCards(cards, f) {
+    const name = String(f.name || '').trim().toLowerCase();
+    return (cards || []).filter(c => {
+        const type = classifyCardType(c.typeLine);
+        if (f.type && f.type !== 'all' && type !== f.type) return false;
+        if (f.tag && f.tag !== 'all' && !(Array.isArray(c.roles) && c.roles.includes(f.tag))) return false;
+        if (name && !String(c.name || '').toLowerCase().includes(name)) return false;
+        // マナ総量と色は土地以外のカードの話なので、絞り込み中は土地を出さない
+        if (f.cmc && f.cmc !== 'all' && (type === 'land' || manaValueBucket(c.cmc) !== f.cmc)) return false;
+        if (f.color && f.color !== 'all') {
+            if (type === 'land') return false;
+            const colors = cardCostColors(c.manaCost);
+            if (f.color === 'C' ? colors.length > 0 : !colors.includes(f.color)) return false;
+        }
+        return true;
+    });
+}
+
+// マナ・コストを、マナ・シンボルのアイコン名（mana font のクラス名の末尾）の並びにする。例: '{1}{U/R}' → ['1', 'ur']
+function manaCostSymbols(manaCost) {
+    return (String(manaCost || '').match(/\{[^}]*\}/g) || [])
+        .map(sym => sym.replace(/[{}/]/g, '').toLowerCase())
+        .filter(sym => /^[a-z0-9]+$/.test(sym));
+}
+
+// リスト表示のまとまり。マナ総量順のときはマナ総量ごと、名前順のときは1つ、それ以外はタイプごとに分ける
+const DECK_GROUP_TYPE_LABELS = { creature: 'クリーチャー', instant: 'インスタント', sorcery: 'ソーサリー', artifact: 'アーティファクト', enchantment: 'エンチャント', planeswalker: 'プレインズウォーカー', other: 'その他', land: '土地' };
+function groupDeckCards(cards, mode) {
+    const list = cards || [];
+    if (mode === 'name') return list.length ? [{ key: 'all', label: 'すべて', cards: list }] : [];
+    const byCmc = mode === 'cmc';
+    const order = byCmc ? ['0', '1', '2', '3', '4', '5', '6+', 'land'] : DECK_SORT_TYPE_ORDER;
+    const buckets = {};
+    list.forEach(c => {
+        const type = classifyCardType(c.typeLine);
+        const key = byCmc ? (type === 'land' ? 'land' : manaValueBucket(c.cmc)) : type;
+        (buckets[key] = buckets[key] || []).push(c);
+    });
+    return order.filter(k => buckets[k]).map(k => ({
+        key: k,
+        label: byCmc && k !== 'land' ? 'マナ総量 ' + k : DECK_GROUP_TYPE_LABELS[k],
+        cards: buckets[k]
+    }));
+}
+
+// デッキ一覧の並べ替え。'list' はデッキリストの順のまま。元の配列は変えない
+const DECK_SORT_TYPE_ORDER = ['creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'planeswalker', 'other', 'land'];
+function sortDeckCards(cards, mode) {
+    const list = (cards || []).map((c, i) => ({ c, i }));
+    const isLand = (x) => classifyCardType(x.c.typeLine) === 'land' ? 1 : 0;
+    const byCmc = (a, b) => isLand(a) - isLand(b) || (a.c.cmc || 0) - (b.c.cmc || 0);
+    const byType = (a, b) => DECK_SORT_TYPE_ORDER.indexOf(classifyCardType(a.c.typeLine)) - DECK_SORT_TYPE_ORDER.indexOf(classifyCardType(b.c.typeLine));
+    const byName = (a, b) => String(a.c.name || '').localeCompare(String(b.c.name || ''), 'ja');
+    const cmp = {
+        cmc: (a, b) => byCmc(a, b) || byName(a, b),
+        type: (a, b) => byType(a, b) || byCmc(a, b) || byName(a, b),
+        name: byName
+    }[mode];
+    if (cmp) list.sort((a, b) => cmp(a, b) || a.i - b.i);
+    return list.map(x => x.c);
+}
+
 function normalizeCardNameKey(name) {
     return (sanitizeSearchKeyword(name) || String(name || '').trim()).replace(/"/g, '').toLowerCase();
 }

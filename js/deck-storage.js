@@ -119,6 +119,72 @@ function switchSelectedDeck() {
     showToast("「" + decksData[currentDeckId].name + "」に切り替えました");
 }
 
+// デッキの一覧。保存してあるデッキを、統率者・固有色・枚数つきのタイルで並べて選ぶ
+function openDeckLibrary() {
+    if (sharedDeckViewActive) { showToast('共有デッキの表示中は切り替えられません', 'warn'); return; }
+    const input = document.getElementById('deckLibraryFilter');
+    if (input) input.value = '';
+    renderDeckLibrary();
+    const modal = document.getElementById('deckLibraryModal');
+    if (modal) modal.classList.add('show');
+}
+
+function closeDeckLibrary() {
+    const modal = document.getElementById('deckLibraryModal');
+    if (modal) modal.classList.remove('show');
+}
+
+function renderDeckLibrary() {
+    const grid = document.getElementById('deckLibraryGrid');
+    if (!grid) return;
+    const input = document.getElementById('deckLibraryFilter');
+    const word = input ? input.value.trim().toLowerCase() : '';
+    const deckInput = document.getElementById('deckInput');
+    grid.innerHTML = '';
+    let shown = 0;
+    const ids = Object.keys(decksData);
+    ids.forEach(id => {
+        const deck = decksData[id];
+        // 今開いているデッキは、まだ保存していない入力欄の内容で数える
+        const info = summarizeSavedDeck(id === currentDeckId && deckInput ? { ...deck, list: deckInput.value } : deck);
+        if (word && !(String(deck.name) + '\n' + info.commander).toLowerCase().includes(word)) return;
+        shown++;
+        const tile = document.createElement('button');
+        tile.className = 'deck-tile' + (id === currentDeckId ? ' current' : '');
+        const colorsHtml = info.colors === null ? '' :
+            (info.colors.length ? info.colors : ['C']).map(c => '<i class="ms ms-' + c.toLowerCase() + ' ms-cost"></i>').join('');
+        tile.innerHTML = '<span class="deck-tile-art">' +
+            (info.imageUrl ? '<img src="' + escapeHtml(info.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</span>' +
+            '<span class="deck-tile-body">' +
+            '<b class="deck-tile-name">' + escapeHtml(deck.name) + '</b>' +
+            '<span class="deck-tile-commander">' + escapeHtml(info.commander || '（統率者なし）') + '</span>' +
+            '<span class="deck-tile-meta"><span class="deck-tile-colors">' + colorsHtml + '</span>' +
+            '<span class="deck-tile-count' + (info.count === 100 ? ' ok' : '') + '">' + info.count + ' / 100枚</span></span>' +
+            (id === currentDeckId ? '<span class="deck-tile-now">表示中</span>' : '') +
+            '</span>';
+        tile.addEventListener('click', () => chooseDeckFromLibrary(id));
+        grid.appendChild(tile);
+    });
+    if (shown === 0) grid.innerHTML = '<span class="status-text">該当するデッキはありません。</span>';
+    const sub = document.getElementById('deckLibrarySub');
+    if (sub) sub.innerText = word ? shown + ' / ' + ids.length + ' 個を表示' : ids.length + ' 個のデッキ';
+}
+
+function chooseDeckFromLibrary(id) {
+    closeDeckLibrary();
+    if (!decksData[id] || id === currentDeckId) return;
+    const selector = document.getElementById('deckSelector');
+    if (!selector) return;
+    selector.value = id;
+    switchSelectedDeck();
+}
+
+// 一覧から新しいデッキを作る（名前を聞く小窓と重ならないよう、先に一覧を閉じる）
+function createNewDeckFromLibrary() {
+    closeDeckLibrary();
+    createNewDeck();
+}
+
 async function createNewDeck() {
     const input = await uiPrompt('新規デッキ', '新しいデッキの名前を入力してください', 'マイデッキ');
     const name = input ? input.trim() : '';

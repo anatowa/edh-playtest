@@ -135,24 +135,31 @@ function renderArchetypeChecker() {
     panel.style.display = 'flex';
 }
 
-function renderManaCurve(cmcCounts) {
+function renderManaCurve(curve) {
     const panel = document.getElementById('manaCurvePanel');
     const barsContainer = document.getElementById('manaCurveBars');
     if (!panel || !barsContainer) return;
     barsContainer.innerHTML = '';
 
-    let maxCount = Math.max(...Object.values(cmcCounts), 1);
     const keys = ['0', '1', '2', '3', '4', '5', '6+'];
+    const totalOf = (k) => curve[k].creature + curve[k].other;
+    const maxCount = Math.max(...keys.map(totalOf), 1);
 
     keys.forEach(k => {
-        let cnt = cmcCounts[k];
-        // 棒の高さは枠の高さに対する割合で決める（枠が伸びれば棒も伸びる）
-        let heightPercent = Math.round((cnt / maxCount) * 100);
+        const cnt = totalOf(k);
+        // 棒の高さは枠の高さに対する割合で決める（枠が伸びれば棒も伸びる）。中をクリーチャーとそれ以外に分ける
+        const heightPercent = Math.round((cnt / maxCount) * 100);
+        const creaturePercent = cnt > 0 ? (curve[k].creature / cnt) * 100 : 0;
 
-        let col = document.createElement('div');
-        col.className = 'curve-bar-col';
+        const col = document.createElement('div');
+        col.className = 'curve-bar-col' + (currentCmcFilter === k ? ' active' : '');
+        col.title = 'マナ総量 ' + k + ': ' + cnt + '枚（クリーチャー ' + curve[k].creature + ' / それ以外 ' + curve[k].other + '）。クリックでこのマナ総量のカードだけ表示';
+        col.addEventListener('click', () => filterByCmc(k));
         col.innerHTML = '<div class="curve-count">' + (cnt > 0 ? cnt : '') + '</div>' +
-            '<div class="curve-bar-area"><div class="curve-bar" style="height: ' + heightPercent + '%;" title="CMC ' + k + ': ' + cnt + '枚"></div></div>' +
+            '<div class="curve-bar-area"><div class="curve-bar" style="height: ' + heightPercent + '%;">' +
+            '<div class="curve-seg other" style="height: ' + (100 - creaturePercent) + '%;"></div>' +
+            '<div class="curve-seg creature" style="height: ' + creaturePercent + '%;"></div>' +
+            '</div></div>' +
             '<div class="curve-label">' + k + '</div>';
         barsContainer.appendChild(col);
     });
@@ -162,7 +169,9 @@ function renderManaCurve(cmcCounts) {
     if (note) {
         const nonLands = (masterDeck || []).map(c => createSafeCardObject(c)).filter(c => classifyCardType(c.typeLine) !== 'land');
         const avg = nonLands.length ? nonLands.reduce((sum, c) => sum + (c.cmc || 0), 0) / nonLands.length : 0;
-        note.innerHTML = '土地以外 <b>' + nonLands.length + '</b>枚　平均 <b>' + avg.toFixed(2) + '</b>マナ';
+        const creatures = nonLands.filter(c => classifyCardType(c.typeLine) === 'creature').length;
+        note.innerHTML = '<span class="curve-legend creature"></span>クリーチャー <b>' + creatures + '</b>　' +
+            '<span class="curve-legend other"></span>それ以外 <b>' + (nonLands.length - creatures) + '</b>　平均 <b>' + avg.toFixed(2) + '</b>マナ';
     }
     panel.style.display = 'flex';
 }

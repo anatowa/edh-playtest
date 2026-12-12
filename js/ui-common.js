@@ -57,7 +57,7 @@ function isModalOpen(id) {
 }
 
 function isAnyModalOpen() {
-    return ['dialogModal', 'imageModal', 'manaSimInfoModal', 'handSimModal', 'openingHandModal', 'imageAssignModal', 'attachModal', 'tokenModal', 'swapModal', 'tagModal', 'peekModal', 'searchModal', 'zoneModal'].some(isModalOpen);
+    return ['dialogModal', 'imageModal', 'manaSimInfoModal', 'handSimModal', 'openingHandModal', 'imageAssignModal', 'attachModal', 'tokenModal', 'swapModal', 'tagModal', 'peekModal', 'searchModal', 'zoneModal', 'deckLibraryModal'].some(isModalOpen);
 }
 
 // Esc では一番手前に出ているものだけを閉じる
@@ -75,6 +75,7 @@ function closeTopmostModal() {
     if (isModalOpen('peekModal')) { closePeekModal(); return; }
     if (isModalOpen('searchModal')) { closeSearchModal(); return; }
     if (isModalOpen('zoneModal')) { closeZoneModal(); return; }
+    if (isModalOpen('deckLibraryModal')) { closeDeckLibrary(); return; }
 }
 
 // 一人回し画面でカードにカーソルを置くと拡大プレビューを出す
@@ -118,6 +119,27 @@ function initHoverPreview() {
     document.addEventListener('mousedown', hide, true);
     document.addEventListener('dragstart', hide, true);
     document.addEventListener('scroll', hide, true);
+}
+
+// 指定した要素の横に、カード画像の拡大プレビューを出す（デッキ一覧のリスト表示で使う）
+function showHoverPreviewFor(el, imageUrl) {
+    const box = document.getElementById('hoverPreview');
+    if (!box || !el || !imageUrl || isAnyModalOpen()) return;
+    box.querySelector('img').src = imageUrl;
+    const r = el.getBoundingClientRect();
+    const w = 300, h = 418, gap = 12;
+    let left = r.right + gap;
+    if (left + w > window.innerWidth - 8) left = r.left - gap - w;
+    left = Math.min(Math.max(8, left), window.innerWidth - w - 8);
+    const top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), window.innerHeight - h - 8);
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+    box.classList.add('show');
+}
+
+function hideHoverPreview() {
+    const box = document.getElementById('hoverPreview');
+    if (box) box.classList.remove('show');
 }
 
 let toastTimer = null;
