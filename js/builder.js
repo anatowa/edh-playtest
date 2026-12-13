@@ -141,9 +141,68 @@ function executeSwap(targetMainName) {
     showToast("「" + targetMainName + "」を外し、「" + candidateName + "」に入れ替えました！");
 }
 
+// 直前の出し入れ（外す・候補へ・メインへ）を取り消すための控え。{ deckId, deck, candidate }
+let lastDeckEdit = null;
+
+// 一覧から直接、カードを外す・候補枠へ移す・メインへ入れる。
+// from / to は 'main' か 'candidate'。to が無ければリストから外すだけ
+function moveDeckCard(cardName, from, to) {
+    if (sharedDeckViewActive) { showToast('共有デッキの表示中は編集できません', 'warn'); return; }
+    const deckInput = document.getElementById('deckInput');
+    const candidateInput = document.getElementById('candidateInput');
+    if (!deckInput || !candidateInput) return;
+    const before = { deckId: currentDeckId, deck: deckInput.value, candidate: candidateInput.value };
+    const inputOf = (zone) => zone === 'main' ? deckInput : candidateInput;
+    const removed = changeDeckListCount(inputOf(from).value, cardName, -1, from === 'main');
+    if (!removed.changed) { showToast('「' + cardName + '」がリストに見つかりません', 'warn'); return; }
+    inputOf(from).value = removed.text;
+    if (to) inputOf(to).value = changeDeckListCount(inputOf(to).value, cardName, 1, to === 'main').text;
+
+    lastDeckEdit = before;
+    const message = '「' + cardName + '」を' + (to === 'main' ? 'メインへ入れました' : to === 'candidate' ? '候補枠へ移しました' : '外しました');
+    reloadDeckKeepingScroll();
+    showDeckUndoBar(message);
+}
+
+// 読み込み直しても、見ていた位置から動かないようにする
+function reloadDeckKeepingScroll() {
+    const scrollArea = document.getElementById('previewScrollArea');
+    const top = scrollArea ? scrollArea.scrollTop : 0;
+    saveDecksToStorage();
+    loadDeckData({ silent: true });
+    if (scrollArea) scrollArea.scrollTop = top;
+}
+
+function showDeckUndoBar(message) {
+    const bar = document.getElementById('deckUndoBar');
+    if (!bar) return;
+    document.getElementById('deckUndoText').innerText = message;
+    bar.hidden = false;
+}
+
+function hideDeckUndoBar() {
+    lastDeckEdit = null;
+    const bar = document.getElementById('deckUndoBar');
+    if (bar) bar.hidden = true;
+}
+
+// 直前の出し入れを取り消す（別のデッキに切り替えたあとは取り消さない）
+function undoDeckEdit() {
+    const edit = lastDeckEdit;
+    hideDeckUndoBar();
+    if (!edit || edit.deckId !== currentDeckId) return;
+    const deckInput = document.getElementById('deckInput');
+    const candidateInput = document.getElementById('candidateInput');
+    if (!deckInput || !candidateInput) return;
+    deckInput.value = edit.deck;
+    candidateInput.value = edit.candidate;
+    reloadDeckKeepingScroll();
+    showToast('元に戻しました');
+}
+
 // デッキ構築画面に今表示されているカードを、表示順のままビューア用の一覧にする
 function collectBuilderViewerItems() {
-    return [...document.querySelectorAll('#previewScrollArea .card-wrapper')]
+    return [...document.querySelectorAll('#previewScrollArea .card-wrapper, #previewScrollArea .deck-row')]
         .filter(el => el.dataset.viewerImg)
         .map(el => ({ el: el, name: el.dataset.viewerName, imageUrl: el.dataset.viewerImg, backName: el.dataset.viewerBackName || '', backImageUrl: el.dataset.viewerBackImg || '' }));
 }
@@ -181,7 +240,7 @@ function loadDeckData(opts) {
     const scrollArea = document.getElementById('previewScrollArea');
     if (lines.length === 0) {
         resetLoadedDeckState();
-        library = []; hand = []; battlefield = []; graveyard = []; topPeekCards = [];
+        library = []; hand = []; battlefield = []; graveyard = []; exile = []; topPeekCards = [];
         renderBuilderEmptyState();
         if (!silent) showToast('メインデッキリストを入力してください', 'warn');
         return;
@@ -279,7 +338,7 @@ function loadDeckData(opts) {
         currentFilterType = 'all';
         currentTagFilter = 'all';
         renderBuilderPreview();
-        library = []; hand = []; battlefield = []; graveyard = []; topPeekCards = [];
+        library = []; hand = []; battlefield = []; graveyard = []; exile = []; topPeekCards = [];
         if (migrateRoles) {
             deckEntry.rolesRuleVersion = ROLE_RULE_VERSION;
             saveDecksToStorage();
@@ -298,6 +357,126 @@ function filterCardType(typeKey) {
     if (currentFilterType === typeKey && typeKey !== 'all') { currentFilterType = 'all'; }
     else { currentFilterType = typeKey; }
     renderBuilderPreview();
+}
+
+// ---- デッキ一覧の絞り込み（カード名・マナ総量・色）と並べ替え ----
+function isDeckFiltered() {
+    return currentFilterType !== 'all' || currentTagFilter !== 'all' || currentNameFilter.trim() !== '' ||
+        currentCmcFilter !== 'all' || currentColorFilter !== 'all' || currentIssueFilter;
+}
+
+function setDeckNameFilter(value) {
+    currentNameFilter = String(value || '');
+    renderBuilderPreview();
+}
+
+// 絞り込みに書ける検索語の説明を出す・しまう
+function toggleDeckQueryHelp() {
+    const help = document.getElementById('deckQueryHelp');
+    if (help) help.hidden = !help.hidden;
+}
+
+// 説明の例を押したら、その検索語を入力欄に入れて絞り込む
+function applyDeckQueryExample(text) {
+    const input = document.getElementById('deckNameFilter');
+    if (input) input.value = text;
+    setDeckNameFilter(text);
+}
+
+// マナカーブの棒や色のボタンは、もう一度押すと解除する
+function filterByCmc(key) {
+    currentCmcFilter = currentCmcFilter === key ? 'all' : key;
+    renderBuilderPreview();
+}
+
+function filterByColor(key) {
+    currentColorFilter = currentColorFilter === key ? 'all' : key;
+    renderBuilderPreview();
+}
+
+// 決まりごとに合わないカードだけを出す（もう一度押すと解除）
+function toggleRuleIssueFilter() {
+    currentIssueFilter = !currentIssueFilter;
+    renderBuilderPreview();
+}
+
+function setDeckViewMode(mode) {
+    currentViewMode = mode === 'list' ? 'list' : 'grid';
+    renderBuilderPreview();
+}
+
+// リスト表示の1行。クリックで拡大、カーソルを置くとカード画像を出す
+function createDeckRowElement(safeCard, issueText) {
+    const row = document.createElement('div');
+    row.className = 'deck-row' + (issueText ? ' rule-issue' : '');
+    const costHtml = manaCostSymbols(safeCard.manaCost).map(sym => '<i class="ms ms-' + sym + ' ms-cost"></i>').join('');
+    row.innerHTML = '<span class="deck-row-name" title="' + escapeHtml(safeCard.name + (issueText ? '（' + issueText + '）' : '')) + '">' +
+        (issueText ? '⚠ ' : '') + escapeHtml(safeCard.name) + '</span>' +
+        '<span class="deck-row-cost">' + costHtml + '</span>' +
+        '<button class="deck-row-tag" title="枠・マナソースのタグを編集">🏷️</button>' +
+        (sharedDeckViewActive ? '' : '<button class="deck-row-tag deck-row-move" title="候補カード枠へ移す">⬇</button>' +
+        '<button class="deck-row-tag deck-row-remove" title="リストから外す">✕</button>');
+    const moveBtn = row.querySelector('.deck-row-move');
+    if (moveBtn) moveBtn.addEventListener('click', (e) => { e.stopPropagation(); hideHoverPreview(); moveDeckCard(safeCard.name, 'main', 'candidate'); });
+    const removeBtn = row.querySelector('.deck-row-remove');
+    if (removeBtn) removeBtn.addEventListener('click', (e) => { e.stopPropagation(); hideHoverPreview(); moveDeckCard(safeCard.name, 'main'); });
+    row.querySelector('.deck-row-tag').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openTagModal(safeCard.uid);
+    });
+    if (safeCard.imageUrl) {
+        row.dataset.viewerImg = safeCard.imageUrl;
+        row.dataset.viewerName = safeCard.name;
+        if (safeCard.backFace && safeCard.backFace.imageUrl) {
+            row.dataset.viewerBackImg = safeCard.backFace.imageUrl;
+            row.dataset.viewerBackName = safeCard.backFace.name || '';
+        }
+        row.addEventListener('mouseenter', () => showHoverPreviewFor(row, safeCard.imageUrl));
+        row.addEventListener('mouseleave', hideHoverPreview);
+    }
+    row.addEventListener('click', () => {
+        hideHoverPreview();
+        const items = collectBuilderViewerItems();
+        const idx = items.findIndex(it => it.el === row);
+        if (idx >= 0) openCardViewer(items, idx);
+        else openTagModal(safeCard.uid);
+    });
+    return row;
+}
+
+function setDeckSortMode(mode) {
+    currentSortMode = mode;
+    renderBuilderPreview();
+}
+
+function clearDeckFilters() {
+    currentFilterType = 'all';
+    currentTagFilter = 'all';
+    currentNameFilter = '';
+    currentCmcFilter = 'all';
+    currentColorFilter = 'all';
+    currentIssueFilter = false;
+    renderBuilderPreview();
+}
+
+// 絞り込みの行の見た目を、いまの状態に合わせる
+function updateDeckToolsRow() {
+    const row = document.getElementById('deckToolsRow');
+    if (row) row.style.display = 'flex';
+    const input = document.getElementById('deckNameFilter');
+    if (input && input.value !== currentNameFilter) input.value = currentNameFilter;
+    document.querySelectorAll('.color-filter-btn').forEach(el => el.classList.toggle('active', el.dataset.color === currentColorFilter));
+    document.querySelectorAll('.view-mode-btn').forEach(el => el.classList.toggle('active', el.dataset.mode === currentViewMode));
+    const sortSel = document.getElementById('deckSortSelect');
+    if (sortSel) sortSel.value = currentSortMode;
+    const cmcChip = document.getElementById('deckCmcChip');
+    if (cmcChip) {
+        cmcChip.hidden = currentCmcFilter === 'all';
+        cmcChip.classList.add('active');
+        cmcChip.innerText = 'マナ総量 ' + currentCmcFilter + ' ✕';
+    }
+    const clearBtn = document.getElementById('deckFilterClearBtn');
+    if (clearBtn) clearBtn.hidden = !isDeckFiltered();
 }
 
 function filterByTag(tagKey) {
@@ -459,15 +638,7 @@ function renderBuilderPreview() {
     if (tagPanel) tagPanel.style.display = 'flex';
     updateBulkFetchButton();
 
-    let cmcCounts = { 0:0, 1:0, 2:0, 3:0, 4:0, 5:0, '6+':0 };
-    masterDeck.forEach(card => {
-        let safeC = createSafeCardObject(card);
-        if (classifyCardType(safeC.typeLine) === 'land') return;
-        let cmc = Math.floor(safeC.cmc || 0);
-        if (cmc >= 6) cmcCounts['6+']++;
-        else if (cmcCounts[cmc] !== undefined) cmcCounts[cmc]++;
-        else cmcCounts['6+']++;
-    });
+    const manaCurve = buildManaCurve(masterDeck);
 
     document.querySelectorAll('.stat-badge').forEach(el => el.classList.remove('active'));
     const activeBadge = document.getElementById('badge-' + currentFilterType);
@@ -526,33 +697,50 @@ function renderBuilderPreview() {
         
         renderArchetypeChecker();
         renderManabaseChecker(masterDeck);
-        renderManaCurve(cmcCounts);
+        renderManaCurve(manaCurve);
         renderManaSimChart();
     }
 
-    let displayMainCards = masterDeck
-        .map(c => createSafeCardObject(c))
-        .filter(safeC => {
-            if (!safeC || typeof safeC !== 'object') return false;
-            let passType = (currentFilterType === 'all') || (classifyCardType(safeC.typeLine) === currentFilterType);
-            let passTag = (currentTagFilter === 'all') || (Array.isArray(safeC.roles) && safeC.roles.includes(currentTagFilter));
-            return passType && passTag;
-        });
+    const deckFilters = { type: currentFilterType, tag: currentTagFilter, name: currentNameFilter, cmc: currentCmcFilter, color: currentColorFilter };
+    let displayMainCards = sortDeckCards(filterDeckCards(masterDeck.map(c => createSafeCardObject(c)), deckFilters), currentSortMode);
+    // 固有色外・同名の重複
+    const ruleIssues = findDeckRuleIssues(masterCommander, masterDeck);
+    const issueTextOf = (c) => [ruleIssues.offColor.includes(c.name) ? '固有色外' : '', ruleIssues.duplicates.includes(c.name) ? '同名が複数' : ''].filter(Boolean).join('・');
+    const issueCount = masterDeck.filter(c => issueTextOf(c)).length;
+    if (issueCount === 0) currentIssueFilter = false;
+    if (currentIssueFilter) displayMainCards = displayMainCards.filter(c => issueTextOf(c));
+    const warnEl = document.getElementById('deckRuleWarn');
+    if (warnEl) {
+        warnEl.hidden = issueCount === 0;
+        warnEl.classList.toggle('active', currentIssueFilter);
+        warnEl.innerText = '⚠ ' + [ruleIssues.offColor.length ? '固有色外 ' + ruleIssues.offColor.length + '種' : '', ruleIssues.duplicates.length ? '同名が複数 ' + ruleIssues.duplicates.length + '種' : ''].filter(Boolean).join(' ／ ');
+    }
 
     const mainSection = document.createElement('div');
-    const isFiltered = currentFilterType !== 'all' || currentTagFilter !== 'all';
+    const isFiltered = isDeckFiltered();
+    updateDeckToolsRow();
     mainSection.innerHTML = '<div class="preview-section-title"><span>メインデッキ (' + displayMainCards.length + '枚)</span>' +
-        (isFiltered ? '<small>絞り込み中 ― もう一度押すか「すべて」で解除</small>' : '') + '</div>' +
+        (isFiltered ? '<small>絞り込み中（' + displayMainCards.length + ' / ' + masterDeck.length + '枚）― <a href="#" onclick="clearDeckFilters(); return false;">すべて解除</a></small>' : '') + '</div>' +
         '<div class="preview-grid" id="mainPreviewGrid"></div>';
     scrollArea.appendChild(mainSection);
 
     const mainGrid = mainSection.querySelector('#mainPreviewGrid');
     if (displayMainCards.length === 0) {
         mainGrid.innerHTML = '<span class="status-text">該当するカードはありません。</span>';
+    } else if (currentViewMode === 'list') {
+        // リスト表示: 名前とマナ・コストだけの行を、まとまりごとの列に並べる
+        mainGrid.className = 'deck-list-view';
+        groupDeckCards(displayMainCards, currentSortMode).forEach(group => {
+            const col = document.createElement('div');
+            col.className = 'deck-list-group';
+            col.innerHTML = '<div class="deck-list-head"><span>' + escapeHtml(group.label) + '</span><b>' + group.cards.length + '</b></div>';
+            group.cards.forEach(card => col.appendChild(createDeckRowElement(createSafeCardObject(card), issueTextOf(card))));
+            mainGrid.appendChild(col);
+        });
     } else {
         displayMainCards.forEach(card => {
             let safeCard = createSafeCardObject(card);
-            mainGrid.appendChild(createCardWrapperElement(safeCard));
+            mainGrid.appendChild(createCardWrapperElement(safeCard, false, issueTextOf(safeCard)));
         });
     }
 
@@ -576,9 +764,9 @@ function renderBuilderPreview() {
     updateViewerOpenButton();
 }
 
-function createCardWrapperElement(card, isCandidate = false) {
+function createCardWrapperElement(card, isCandidate = false, issueText = '') {
     const wrapper = document.createElement('div');
-    wrapper.className = 'card-wrapper';
+    wrapper.className = 'card-wrapper' + (issueText ? ' rule-issue' : '');
 
     const safeCard = createSafeCardObject(card);
     const rolesArr = Array.isArray(safeCard.roles) ? safeCard.roles : ['synergy'];
@@ -614,14 +802,25 @@ function createCardWrapperElement(card, isCandidate = false) {
     // onclick の中の JS 文字列として安全にしたうえで、属性値として HTML エスケープする
     const escapedName = escapeHtml(safeCard.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
     let swapBtnHtml = isCandidate ? '<div class="card-mini-actions"><button class="mini-btn" style="background:#2980b9;" onclick="openSwapModal(\'' + escapedName + '\')">🔄 メインと入替</button></div>' : '';
+    // 一覧から直接出し入れする（統率者と、共有デッキの表示中は出さない）
+    let moveBtnHtml = '';
+    if (!safeCard.isCommander && !sharedDeckViewActive) {
+        const zone = isCandidate ? 'candidate' : 'main';
+        const other = isCandidate ? 'main' : 'candidate';
+        moveBtnHtml = '<div class="card-mini-actions">' +
+            '<button class="mini-btn" onclick="moveDeckCard(\'' + escapedName + '\', \'' + zone + '\', \'' + other + '\')" title="' + (isCandidate ? 'メインデッキに入れる（入れ替えはしない）' : '候補カード枠へ移す') + '">' + (isCandidate ? '⬆ メインへ' : '⬇ 候補へ') + '</button>' +
+            '<button class="mini-btn danger" onclick="moveDeckCard(\'' + escapedName + '\', \'' + zone + '\')" title="リストから外す">✕ 外す</button>' +
+            '</div>';
+    }
     let assignImgBtnHtml = '<div class="card-mini-actions">' +
         '<button class="mini-btn" onclick="openTagModal(\'' + safeCard.uid + '\')" title="枠・マナソースのタグを編集">🏷️ タグ</button>' +
         '<button class="mini-btn" onclick="openImageAssignModal(\'' + escapedName + '\')" title="別のイラスト・版に変更">🖼️ 画像</button>' +
         '</div>';
 
+    const issueHtml = issueText ? '<div class="rule-issue-chip" title="統率者戦の決まりごとに合っていない可能性があります">⚠ ' + escapeHtml(issueText) + '</div>' : '';
     wrapper.innerHTML = '<div class="card-frame">' +
-        '<div class="card-visual">' + imgHtml + '</div>' +
-        '<div class="card-overlay">' + swapBtnHtml + assignImgBtnHtml + '</div>' +
+        '<div class="card-visual">' + imgHtml + '</div>' + issueHtml +
+        '<div class="card-overlay">' + swapBtnHtml + assignImgBtnHtml + moveBtnHtml + '</div>' +
         '</div>' +
         '<div class="card-tags-row">' +
         '<div class="card-icon-badges">' + badgesHtml + '</div>' +

@@ -12,6 +12,15 @@ let masterDeck = [];
 let candidateDeck = [];
 let currentFilterType = 'all';
 let currentTagFilter = 'all';
+// デッキ一覧の絞り込み（カード名・マナ総量・色）と並べ替え。表示だけに効き、デッキリストの順番は変えない
+let currentNameFilter = '';
+let currentCmcFilter = 'all';
+let currentColorFilter = 'all';
+let currentSortMode = 'list';
+// 決まりごとに合わないカード（固有色外・同名の重複）だけを出しているか
+let currentIssueFilter = false;
+// メインデッキの見せ方。'grid' = カード画像の格子、'list' = 名前とマナ・コストだけの列
+let currentViewMode = 'grid';
 let editingCardUid = null;
 let currentCandidateToSwap = null;
 let attachingSourceUid = null;
@@ -20,6 +29,7 @@ let library = [];
 let hand = [];
 let battlefield = [];
 let graveyard = [];
+let exile = [];
 let commanderInZone = true;
 let draggedCardUid = null;
 
