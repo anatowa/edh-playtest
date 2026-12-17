@@ -500,10 +500,17 @@ body.shared-view .builder-sidebar { display: none; }
 .commander-row { display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap; }
 .commander-row #commanderPreviewGrid { flex-shrink: 0; align-self: flex-start; }
 .commander-row #commanderPreviewGrid .card-wrapper { border-color: rgba(226, 184, 77, 0.55); box-shadow: 0 0 0 1px rgba(226, 184, 77, 0.15); }
-/* 左の列は枠の枚数と引ける確率、右の列はマナ（色・カーブ・ターン別）。幅が足りないときは右の列が下に回る */
-.analysis-col { display: flex; flex-direction: column; gap: 10px; flex: 4 1 380px; min-width: 280px; }
-.analysis-col.mana { flex: 5 1 460px; }
-.analysis-col > .analysis-panel:last-child { flex: 1 0 auto; }
+/* 分析パネルの格子。左の列は枠の枚数と引ける確率、右の列はマナ（色・カーブ）。段ごとに左右の高さがそろう。
+   ターン別の出せるマナは2列ぶんの幅を使う。幅が足りないときは1列にする */
+.analysis-layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 10px; flex: 1 1 600px; min-width: 0; align-items: stretch; }
+.analysis-layout > .analysis-panel { min-width: 0; box-sizing: border-box; }
+.analysis-layout > .analysis-panel.wide { grid-column: 1 / -1; }
+@media (max-width: 1100px) { .analysis-layout { grid-template-columns: minmax(0, 1fr); } }
+/* とても広い画面では3列にして、ターン別の出せるマナを右の列に縦長に置く（上の2段の横に並べて、全体を低くする） */
+@media (min-width: 1700px) {
+    .analysis-layout { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3.2fr); }
+    .analysis-layout > .analysis-panel.wide { grid-column: 3; grid-row: 1 / span 2; }
+}
 .analysis-panel {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -526,17 +533,15 @@ body.shared-view .builder-sidebar { display: none; }
 /* 中身には id で display を決めているもの（#manaCurveBars など）があるので、それより優先させる */
 .analysis-panel.collapsed > :not(.analysis-title) { display: none !important; }
 .analysis-panel.collapsed .analysis-title > :not(:first-child):not(.analysis-summary) { display: none; }
-.analysis-col > .analysis-panel.collapsed { flex: none; }
-.curve-col > .analysis-panel.collapsed { align-self: flex-start; }
-@media (max-width: 700px) { .curve-col > .analysis-panel.collapsed { align-self: stretch; } }
-/* グラフ2つは横に並べ、左の列と下端をそろえる */
-.curve-col { display: flex; gap: 10px; flex: 1 0 auto; min-width: 0; }
-.analysis-panel.curve { box-sizing: border-box; min-width: 0; }
-#manaCurvePanel { flex: 2 1 0; }
-#manaSimPanel { flex: 3 1 0; }
+/* 閉じたパネルは、同じ段のもう一方の高さに合わせて伸ばさない */
+.analysis-layout > .analysis-panel.collapsed { align-self: start; }
+/* ターン別の出せるマナ: 左にグラフ、右に表と統率者。グラフは幅に合わせて高さも伸びるので、幅に上限を付ける。
+   幅が足りないとき（1列のとき）と、3列で右の列に置くときは縦に並べる */
+.sim-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 1fr); gap: 6px 18px; align-items: start; }
+#manaSimChart { max-width: 500px; }
+@media (max-width: 1100px), (min-width: 1700px) { .sim-body { grid-template-columns: minmax(0, 1fr); } }
 #manaCurveNote { font-size: 11px; color: var(--text-dim); line-height: 1.6; font-variant-numeric: tabular-nums; }
 #manaCurveNote b { color: #fff; }
-@media (max-width: 700px) { .curve-col { flex-direction: column; } }
 #manaSimChart svg { display: block; width: 100%; height: auto; }
 #manaSimChart .ms-grid { stroke: var(--border); stroke-width: 1; }
 #manaSimChart .ms-axis { fill: var(--muted); font-size: 9px; }
