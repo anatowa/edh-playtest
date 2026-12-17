@@ -393,6 +393,19 @@ function findDeckRuleIssues(commander, deck) {
     return { offColor, duplicates, banned, notLegal };
 }
 
+// 決まりごとの問題の種類と、画面での呼び名（表示する順番）
+const RULE_ISSUE_KINDS = [['banned', '禁止カード'], ['notLegal', '使用不可'], ['offColor', '固有色外'], ['duplicates', '同名が複数']];
+
+// 1枚のカードに当てはまる問題の呼び名（例: '禁止カード・固有色外'）。無ければ空文字
+function ruleIssueLabelOf(issues, name) {
+    return RULE_ISSUE_KINDS.filter(([key]) => issues[key].includes(name)).map(([, label]) => label).join('・');
+}
+
+// デッキ全体の問題を、種類ごとの数の一覧にする（例: ['禁止カード 2種', '固有色外 1種']）。unit は数のあとに付ける語
+function summarizeRuleIssues(issues, unit) {
+    return RULE_ISSUE_KINDS.filter(([key]) => issues[key].length > 0).map(([key, label]) => label + ' ' + issues[key].length + (unit || ''));
+}
+
 // デッキに保存してあるカードごとの設定（タグ、マナソース、画像、カード情報）を、カードに反映する。
 // migrateRoles が真なら、旧ルールの自動推定のままのタグを現在のルールで推定し直す
 const ROLE_RULE_VERSION = 2;
@@ -511,6 +524,48 @@ function changeDeckListCount(text, cardName, delta, skipFirst) {
     return { text: lines.join('\n'), changed: true };
 }
 
+// 役割タグ key が付いたカードの枚数
+function countRole(cards, key) {
+    return (cards || []).filter(c => Array.isArray(c.roles) && c.roles.includes(key)).length;
+}
+
+// 枠（archetypeConfig）ごとの枚数。統率者も数える
+function countDeckRoles(commander, cards) {
+    const all = (commander ? [commander] : []).concat(cards || []);
+    const counts = {};
+    Object.keys(archetypeConfig).forEach(key => { counts[key] = countRole(all, key); });
+    return counts;
+}
+
+// 枠の枚数が推奨の範囲に対してどうか: 'under'（不足）/ 'over'（多め）/ 'ok'（適正）
+function archetypeStatus(count, conf) {
+    return count < conf.min ? 'under' : (count > conf.max ? 'over' : 'ok');
+}
+
+// 土地以外のカードの枚数、うちクリーチャーの枚数、平均マナ総量
+function summarizeNonLands(cards) {
+    const nonLands = (cards || []).filter(c => classifyCardType(c.typeLine) !== 'land');
+    return {
+        count: nonLands.length,
+        creatures: nonLands.filter(c => classifyCardType(c.typeLine) === 'creature').length,
+        averageCmc: nonLands.length ? nonLands.reduce((sum, c) => sum + (c.cmc || 0), 0) / nonLands.length : 0
+    };
+}
+
+// 確率を画面に出す百分率（整数）にする。100% ではないのに丸めて 100% と出ないよう、99.5% 以上は 99 にする
+function percentOf(p) {
+    return p >= 0.995 && p < 1 ? 99 : Math.round(p * 100);
+}
+
+function percentText(p) {
+    return percentOf(p) + '%';
+}
+
+// 小さい確率は丸めると 0% になって事故率が読めないので、10% 未満は小数1桁まで出す
+function finePercentText(p) {
+    return (p < 0.0995 ? (p * 100).toFixed(1) : Math.round(p * 100)) + '%';
+}
+
 // 組み合わせの数 nCr（小数で返す。山札の枚数くらいなら誤差は問題にならない）
 function combinations(n, r) {
     if (r < 0 || r > n) return 0;
@@ -553,7 +608,7 @@ function buildDrawOddsTable(deck, atLeast, by) {
         const types = cards.map(c => classifyCardType(c.typeLine));
         return DRAW_ODDS_TYPE_KEYS.map(key => rowOf(key, types.filter(t => t === key).length)).filter(row => row.key !== 'other' || row.count > 0);
     }
-    return Object.keys(archetypeConfig).map(key => rowOf(key, cards.filter(c => Array.isArray(c.roles) && c.roles.includes(key)).length));
+    return Object.keys(archetypeConfig).map(key => rowOf(key, countRole(cards, key)));
 }
 
 // 比較表の1行で、いちばん良い値に 'best'、いちばん悪い値に 'worst' を付ける。better は 'high'（大きいほど良い）か 'low'。

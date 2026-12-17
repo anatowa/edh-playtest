@@ -85,27 +85,19 @@ function renderManabaseChecker(allCards) {
     else panel.style.display = 'flex';
 }
 
+// 枠の枚数の状態ごとの色（不足は赤、多めはオレンジ、適正は緑）
+const ARCHETYPE_STATUS_COLORS = { under: 'var(--danger)', over: 'var(--warn)', ok: 'var(--success)' };
+const ARCHETYPE_STATUS_TEXTS = { under: '不足', over: '多め', ok: '適正' };
+
 function renderArchetypeChecker() {
     const panel = document.getElementById('archetypeCheckerPanel');
     const grid = document.getElementById('archetypeGrid');
     if (!panel || !grid) return;
     grid.innerHTML = '';
 
-    let counts = { land: 0, ramp: 0, draw: 0, removal_single: 0, removal_board: 0, wincon: 0, synergy: 0 };
+    const counts = countDeckRoles(masterCommander, masterDeck);
     // 土地枠のうち、第1面が呪文の両面カードの枚数
-    let spellLandCount = 0;
-    
-    if (masterCommander) {
-        let cmd = createSafeCardObject(masterCommander);
-        let cmdRoles = Array.isArray(cmd.roles) ? cmd.roles : [];
-        cmdRoles.forEach(r => { if (counts[r] !== undefined) counts[r]++; });
-    }
-    (masterDeck || []).forEach(c => {
-        let safeC = createSafeCardObject(c);
-        let cRoles = Array.isArray(safeC.roles) ? safeC.roles : [];
-        cRoles.forEach(r => { if (counts[r] !== undefined) counts[r]++; });
-        if (cRoles.includes('land') && classifyCardType(safeC.typeLine) !== 'land') spellLandCount++;
-    });
+    const spellLandCount = countRole((masterDeck || []).filter(c => classifyCardType(c.typeLine) !== 'land'), 'land');
 
     let totalCards = (masterCommander ? 1 : 0) + (masterDeck || []).length;
     const infoEl = document.getElementById('archetypeTotalInfo');
@@ -116,19 +108,19 @@ function renderArchetypeChecker() {
         let cnt = counts[key] || 0;
         let percent = Math.min(Math.round((cnt / conf.max) * 100), 100);
 
-        let statusText = cnt < conf.min ? '不足' : (cnt > conf.max ? '多め' : '適正');
+        const status = archetypeStatus(cnt, conf);
         let extraNote = (key === 'land' && spellLandCount > 0) ? ' <span class="archetype-note">うち両面 ' + spellLandCount + '</span>' : '';
 
         let item = document.createElement('div');
         item.className = 'archetype-item clickable' + (currentTagFilter === key ? ' active' : '');
-        item.title = conf.label + ': ' + cnt + '枚（推奨 ' + conf.min + '〜' + conf.max + '枚・' + statusText + '）。クリックでこの枠のカードだけ表示';
+        item.title = conf.label + ': ' + cnt + '枚（推奨 ' + conf.min + '〜' + conf.max + '枚・' + ARCHETYPE_STATUS_TEXTS[status] + '）。クリックでこの枠のカードだけ表示';
         item.addEventListener('click', () => filterByTag(key));
         item.innerHTML = '<div class="archetype-item-top">' +
             '<span>' + roleMeta[key].icon + ' ' + conf.label + extraNote + '</span>' +
             '<span class="archetype-item-count">' + cnt + ' <span style="font-size:9px; color:#888;">(推奨：' + conf.min + '-' + conf.max + '枚)</span></span>' +
             '</div>' +
             '<div class="archetype-progress">' +
-            '<div class="archetype-progress-fill" style="width: ' + percent + '%; background: ' + (cnt < conf.min ? 'var(--danger)' : (cnt > conf.max ? 'var(--warn)' : 'var(--success)')) + ';"></div>' +
+            '<div class="archetype-progress-fill" style="width: ' + percent + '%; background: ' + ARCHETYPE_STATUS_COLORS[status] + ';"></div>' +
             '</div>';
         grid.appendChild(item);
     }
@@ -164,7 +156,6 @@ function renderDrawOdds() {
     panel.querySelectorAll('.odds-by-btn').forEach(btn => { btn.classList.toggle('active', btn.dataset.by === drawOddsBy); });
     const byType = drawOddsBy === 'type';
 
-    const percent = (p) => (p >= 0.995 && p < 1 ? '99' : Math.round(p * 100)) + '%';
     let html = '<div class="odds-head label">' + (byType ? '種別' : '枠') + '（枚数）</div>' +
         DRAW_ODDS_TURNS.map(t => '<div class="odds-head">' + (t === 0 ? '初手' : t + 'T') + '</div>').join('');
     buildDrawOddsTable(deck, drawOddsAtLeast, drawOddsBy).forEach(row => {
@@ -174,20 +165,18 @@ function renderDrawOdds() {
         html += '<div class="odds-label' + (active ? ' active' : '') + '" onclick="' + (byType ? 'filterCardType' : 'filterByTag') + '(\'' + row.key + '\')" title="' + label + ' ' + row.count + '枚（初手7枚に平均 ' + average + '枚）。クリックでこの' + (byType ? '種別' : '枠') + 'のカードだけ表示">' +
             '<em>' + (byType ? '' : roleMeta[row.key].icon + ' ') + label + '</em><span>' + row.count + '</span></div>' +
             row.odds.map((p, i) => '<div class="odds-cell' + (p >= 0.8 ? ' high' : (p < 0.5 ? ' low' : '')) + '" title="' +
-                (DRAW_ODDS_TURNS[i] === 0 ? '初手7枚' : DRAW_ODDS_TURNS[i] + 'ターン目まで（' + (7 + DRAW_ODDS_TURNS[i]) + '枚）') + 'に' + label + 'が' + drawOddsAtLeast + '枚以上ある確率">' + percent(p) + '</div>').join('');
+                (DRAW_ODDS_TURNS[i] === 0 ? '初手7枚' : DRAW_ODDS_TURNS[i] + 'ターン目まで（' + (7 + DRAW_ODDS_TURNS[i]) + '枚）') + 'に' + label + 'が' + drawOddsAtLeast + '枚以上ある確率">' + percentText(p) + '</div>').join('');
     });
     table.innerHTML = html;
 
     // 初手の土地は、少なすぎても多すぎても困るので、ちょうどよい枚数に収まる確率を出す
     const note = document.getElementById('drawOddsNote');
     if (note) {
-        const lands = deck.filter(c => Array.isArray(c.roles) && c.roles.includes('land')).length;
-        // 小さい確率は丸めると 0% になって事故率が読めないので、10% 未満は小数1桁まで出す
-        const fine = (p) => (p < 0.0995 ? (p * 100).toFixed(1) : Math.round(p * 100)) + '%';
+        const lands = countRole(deck, 'land');
         const dist = buildHitDistribution(deck.length, lands, 7);
-        note.innerHTML = '<div class="odds-note-line">初手7枚の土地の枚数　2〜4枚: <b>' + percent(drawOdds(deck.length, lands, 7, 2, 4)) + '</b></div>' +
+        note.innerHTML = '<div class="odds-note-line">初手7枚の土地の枚数　2〜4枚: <b>' + percentText(drawOdds(deck.length, lands, 7, 2, 4)) + '</b></div>' +
             '<div class="odds-dist">' + dist.map((p, i) => '<div class="odds-dist-col' + (i >= 2 && i <= 4 ? ' good' : '') + '" title="初手7枚に土地がちょうど' + i + '枚ある確率">' +
-                '<span class="l">' + i + '枚</span><span class="v">' + fine(p) + '</span></div>').join('') + '</div>' +
+                '<span class="l">' + i + '枚</span><span class="v">' + finePercentText(p) + '</span></div>').join('') + '</div>' +
             '<span>山札 ' + deck.length + '枚 ／ T はそのターンまで（毎ターン1枚引く）</span>';
     }
 }
@@ -224,11 +213,9 @@ function renderManaCurve(curve) {
     // 土地以外の枚数と平均マナ総量
     const note = document.getElementById('manaCurveNote');
     if (note) {
-        const nonLands = (masterDeck || []).map(c => createSafeCardObject(c)).filter(c => classifyCardType(c.typeLine) !== 'land');
-        const avg = nonLands.length ? nonLands.reduce((sum, c) => sum + (c.cmc || 0), 0) / nonLands.length : 0;
-        const creatures = nonLands.filter(c => classifyCardType(c.typeLine) === 'creature').length;
-        note.innerHTML = '<span class="curve-legend creature"></span>クリーチャー <b>' + creatures + '</b>　' +
-            '<span class="curve-legend other"></span>それ以外 <b>' + (nonLands.length - creatures) + '</b>　平均 <b>' + avg.toFixed(2) + '</b>マナ';
+        const s = summarizeNonLands(masterDeck);
+        note.innerHTML = '<span class="curve-legend creature"></span>クリーチャー <b>' + s.creatures + '</b>　' +
+            '<span class="curve-legend other"></span>それ以外 <b>' + (s.count - s.creatures) + '</b>　平均 <b>' + s.averageCmc.toFixed(2) + '</b>マナ';
     }
     panel.style.display = 'flex';
 }

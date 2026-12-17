@@ -233,3 +233,47 @@ test('引ける確率: 種別ごとに分けると、第1面のタイプで数�
     assert.equal(buildDrawOddsTable(deck.concat([{ name: 'x', roles: [], typeLine: 'Other' }]), 1, 'type').length, 8);
     assert.equal(rows[1].odds[0], drawOdds(99, 12, 7, 1));
 });
+
+test('共通の集計: 枠ごとの枚数（統率者も数える）と、推奨の範囲に対する状態', () => {
+    const { countRole, countDeckRoles, archetypeStatus } = app('countRole', 'countDeckRoles', 'archetypeStatus');
+    const commander = card('ビビ', 'Legendary Creature', 3, '{U}{R}', ['wincon']);
+    const list = [card('島', 'Basic Land', 0, '', ['land']), card('印鑑', 'Artifact', 2, '{2}', ['ramp']), card('謎', 'Other', 0, '', null)];
+    assert.equal(countRole(list, 'land'), 1);
+    // roles が無いカードは数えない
+    assert.equal(countRole([{ name: 'x' }], 'land'), 0);
+    const counts = countDeckRoles(commander, list);
+    assert.equal(counts.land + ',' + counts.ramp + ',' + counts.wincon + ',' + counts.draw, '1,1,1,0');
+    assert.equal(countDeckRoles(null, list).wincon, 0);
+    const conf = { min: 2, max: 4 };
+    assert.equal([1, 2, 4, 5].map(n => archetypeStatus(n, conf)).join(','), 'under,ok,ok,over');
+});
+
+test('共通の集計: 土地以外の枚数・クリーチャー・平均マナ総量', () => {
+    const { summarizeNonLands } = app('summarizeNonLands');
+    const s = summarizeNonLands(deck);
+    // 島を除く5枚: 稲妻1・指輪1・瞬唱2・双対の声3・大技7 → 平均 14/5
+    assert.equal(s.count, 5);
+    assert.equal(s.creatures, 2);
+    assert.ok(Math.abs(s.averageCmc - 14 / 5) < 1e-9);
+    assert.equal(summarizeNonLands([]).averageCmc, 0);
+});
+
+test('百分率の表示: 99.5% 以上でも 100% でなければ 99%、10% 未満は小数1桁', () => {
+    const { percentOf, percentText, finePercentText } = app('percentOf', 'percentText', 'finePercentText');
+    assert.equal(percentOf(0.996), 99);
+    assert.equal(percentOf(1), 100);
+    assert.equal(percentOf(0.724), 72);
+    assert.equal(percentText(0.5), '50%');
+    assert.equal(finePercentText(0.047), '4.7%');
+    assert.equal(finePercentText(0.0004), '0.0%');
+    assert.equal(finePercentText(0.19), '19%');
+});
+
+test('決まりごとの表示: カードごとの呼び名と、種類ごとの数', () => {
+    const { ruleIssueLabelOf, summarizeRuleIssues } = app('ruleIssueLabelOf', 'summarizeRuleIssues');
+    const issues = { banned: ['A'], notLegal: [], offColor: ['A', 'B'], duplicates: ['C'] };
+    assert.equal(ruleIssueLabelOf(issues, 'A'), '禁止カード・固有色外');
+    assert.equal(ruleIssueLabelOf(issues, 'Z'), '');
+    assert.equal(summarizeRuleIssues(issues, '種').join(' ／ '), '禁止カード 1種 ／ 固有色外 2種 ／ 同名が複数 1種');
+    assert.equal(summarizeRuleIssues(issues).join(','), '禁止カード 1,固有色外 2,同名が複数 1');
+});

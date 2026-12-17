@@ -44,6 +44,16 @@ function getManaSimResultFor(commander, deck) {
     return result;
 }
 
+// グラフの横の目盛り線と、左の数字。y は値から縦の位置を返す関数
+function svgYGrid(left, right, y, maxY, step) {
+    let svg = '';
+    for (let v = 0; v <= maxY; v += step) {
+        svg += '<line class="ms-grid" x1="' + left + '" x2="' + right + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/>' +
+            '<text class="ms-axis" x="' + (left - 4) + '" y="' + (y(v) + 3).toFixed(1) + '" text-anchor="end">' + v + '</text>';
+    }
+    return svg;
+}
+
 function renderManaSimChart() {
     const box = document.getElementById('manaSimChart');
     const note = document.getElementById('manaSimNote');
@@ -61,11 +71,7 @@ function renderManaSimChart() {
     const x = (i) => L + (W - L - R) * (i / (turns - 1));
     const y = (v) => T + (H - T - B) * (1 - v / maxY);
 
-    let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="ターン別の出せるマナの平均">';
-    for (let v = 0; v <= maxY; v += 5) {
-        svg += '<line class="ms-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/>' +
-               '<text class="ms-axis" x="' + (L - 4) + '" y="' + (y(v) + 3).toFixed(1) + '" text-anchor="end">' + v + '</text>';
-    }
+    let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="ターン別の出せるマナの平均">' + svgYGrid(L, W - R, y, maxY, 5);
     [1, 5, 10, 15, 20].filter(tn => tn <= turns).forEach(tn => {
         svg += '<text class="ms-axis" x="' + x(tn - 1).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + tn + '</text>';
     });

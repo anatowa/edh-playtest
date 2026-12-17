@@ -182,16 +182,10 @@ function deckCompareCardHtml(d) {
     const cmd = d.commander;
     const total = (cmd ? 1 : 0) + d.cards.length;
     const colors = cmd && hasCardData(cmd) ? cardColorIdentity(cmd) : null;
-    const colorsHtml = colors === null ? '' : (colors.length ? colors : ['C']).map(c => '<i class="ms ms-' + c.toLowerCase() + ' ms-cost"></i>').join('');
+    const colorsHtml = colorIdentityIconsHtml(colors);
     const unknown = d.cards.filter(c => !hasCardData(c)).length + (cmd && !hasCardData(cmd) ? 1 : 0);
-    const issues = findDeckRuleIssues(cmd, d.cards);
-    const warn = [
-        issues.banned.length ? '禁止カード ' + issues.banned.length : '',
-        issues.notLegal.length ? '使用不可 ' + issues.notLegal.length : '',
-        issues.offColor.length ? '固有色外 ' + issues.offColor.length : '',
-        issues.duplicates.length ? '同名が複数 ' + issues.duplicates.length : '',
-        unknown > 0 ? 'カード情報が未取得 ' + unknown + '枚（デッキを開くと取得します）' : ''
-    ].filter(Boolean).join(' ／ ');
+    const warn = summarizeRuleIssues(findDeckRuleIssues(cmd, d.cards), '')
+        .concat(unknown > 0 ? ['カード情報が未取得 ' + unknown + '枚（デッキを開くと取得します）'] : []).join(' ／ ');
     return '<div class="cmp-deck" style="--deck-color:' + d.color + ';">' +
         '<div class="cmp-deck-art">' + (cmd && cmd.imageUrl ? '<img src="' + escapeHtml(cmd.imageUrl) + '" alt="' + escapeHtml(cmd.name) + '" loading="lazy" onerror="this.remove()">' : '') + '</div>' +
         '<div class="cmp-deck-body">' +
@@ -221,10 +215,7 @@ function renderDeckCompareSimChart() {
     const x = (k) => L + (W - L - R) * (k / (turns - 1));
     const y = (v) => T + (H - T - B) * (1 - v / maxY);
     let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="ターン別の出せるマナの平均（デッキごと）">';
-    for (let v = 0; v <= maxY; v += 5) {
-        svg += '<line class="ms-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/>' +
-            '<text class="ms-axis" x="' + (L - 4) + '" y="' + (y(v) + 3).toFixed(1) + '" text-anchor="end">' + v + '</text>';
-    }
+    svg += svgYGrid(L, W - R, y, maxY, 5);
     [1, 3, 5, 7, 10, 15, 20].filter(tn => tn <= turns).forEach(tn => {
         svg += '<text class="ms-axis" x="' + x(tn - 1).toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle">' + tn + '</text>';
     });
@@ -264,10 +255,7 @@ function renderDeckCompareCurveChart() {
     const n = deckCompareDecks.length;
     const barW = Math.min(18, (groupW - 8) / n);
     let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="マナカーブ（デッキごと）">';
-    for (let v = 0; v <= maxY; v += step) {
-        svg += '<line class="ms-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/>' +
-            '<text class="ms-axis" x="' + (L - 4) + '" y="' + (y(v) + 3).toFixed(1) + '" text-anchor="end">' + v + '</text>';
-    }
+    svg += svgYGrid(L, W - R, y, maxY, step);
     keys.forEach((k, g) => {
         const center = L + groupW * (g + 0.5);
         svg += '<text class="ms-axis" x="' + center.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle">' + k + '</text>';
@@ -287,7 +275,6 @@ function renderDeckCompareTable() {
     const table = document.getElementById('deckCompareTable');
     if (!table) return;
     const decks = deckCompareDecks;
-    const percent = (p) => (p >= 0.995 && p < 1 ? 99 : Math.round(p * 100));
     const rows = [];
     const section = (label) => rows.push({ section: label });
     // better: 'high'（大きいほど良い）/ 'low'（小さいほど良い）/ なし。range があれば推奨の範囲に入っているかで色を付ける
@@ -297,12 +284,11 @@ function renderDeckCompareTable() {
     add('枚数', decks.map(d => ({ v: (d.commander ? 1 : 0) + d.cards.length, text: ((d.commander ? 1 : 0) + d.cards.length) + '枚' })));
 
     section('アーキタイプ枠（推奨の範囲）');
+    const roleCounts = decks.map(d => countDeckRoles(d.commander, d.cards));
     Object.keys(archetypeConfig).forEach(key => {
         const conf = archetypeConfig[key];
-        add(roleMeta[key].icon + ' ' + conf.label + ' <small>' + conf.min + '-' + conf.max + '</small>', decks.map(d => {
-            const cnt = (d.commander ? [d.commander] : []).concat(d.cards).filter(c => Array.isArray(c.roles) && c.roles.includes(key)).length;
-            return { v: cnt, text: String(cnt) };
-        }), { range: conf });
+        add(roleMeta[key].icon + ' ' + conf.label + ' <small>' + conf.min + '-' + conf.max + '</small>',
+            roleCounts.map(counts => ({ v: counts[key], text: String(counts[key]) })), { range: conf });
     });
 
     const turnIdx = DRAW_ODDS_TURNS.indexOf(deckCompareOddsTurn);
@@ -311,25 +297,29 @@ function renderDeckCompareTable() {
     const tables = deckCompareOddsTables(decks);
     (tables[0] || []).forEach((row, r) => {
         const label = deckCompareOddsBy === 'type' ? DECK_GROUP_TYPE_LABELS[row.key] : roleMeta[row.key].icon + ' ' + archetypeConfig[row.key].label;
-        add(label, tables.map(t => ({ v: percent(t[r].odds[turnIdx]), text: percent(t[r].odds[turnIdx]) + '%', sub: t[r].count + '枚' })), { better: 'high' });
+        add(label, tables.map(t => ({ v: percentOf(t[r].odds[turnIdx]), text: percentText(t[r].odds[turnIdx]), sub: t[r].count + '枚' })), { better: 'high' });
     });
 
     section('初手7枚の土地');
-    const landDist = decks.map(d => buildHitDistribution(d.cards.length, d.cards.filter(c => Array.isArray(c.roles) && c.roles.includes('land')).length, 7));
-    add('2〜4枚（ちょうどよい）', landDist.map(dist => { const p = percent(dist.slice(2, 5).reduce((a, b) => a + b, 0)); return { v: p, text: p + '%' }; }), { better: 'high' });
-    add('0〜1枚（少なすぎ）', landDist.map(dist => { const p = percent((dist[0] || 0) + (dist[1] || 0)); return { v: p, text: p + '%' }; }), { better: 'low' });
-    add('5枚以上（多すぎ）', landDist.map(dist => { const p = percent(dist.slice(5).reduce((a, b) => a + b, 0)); return { v: p, text: p + '%' }; }), { better: 'low' });
+    const landDist = decks.map(d => buildHitDistribution(d.cards.length, countRole(d.cards, 'land'), 7));
+    // 土地の枚数が from 枚から to 枚（省略すると最後まで）になる確率の合計
+    const landCell = (dist, from, to) => {
+        const p = percentOf(dist.slice(from, to === undefined ? undefined : to + 1).reduce((a, b) => a + b, 0));
+        return { v: p, text: p + '%' };
+    };
+    add('2〜4枚（ちょうどよい）', landDist.map(dist => landCell(dist, 2, 4)), { better: 'high' });
+    add('0〜1枚（少なすぎ）', landDist.map(dist => landCell(dist, 0, 1)), { better: 'low' });
+    add('5枚以上（多すぎ）', landDist.map(dist => landCell(dist, 5)), { better: 'low' });
 
     section('マナカーブ（土地除く）');
-    const nonLandsOf = (d) => d.cards.filter(c => classifyCardType(c.typeLine) !== 'land');
-    add('平均マナ総量', decks.map(d => {
-        const list = nonLandsOf(d);
-        const avg = list.length ? list.reduce((sum, c) => sum + (c.cmc || 0), 0) / list.length : 0;
-        return { v: Math.round(avg * 100) / 100, text: avg.toFixed(2) };
-    }));
-    add('クリーチャー', decks.map(d => { const n = nonLandsOf(d).filter(c => classifyCardType(c.typeLine) === 'creature').length; return { v: n, text: n + '枚' }; }));
-    add('マナ総量 2 以下', decks.map(d => { const n = nonLandsOf(d).filter(c => (c.cmc || 0) <= 2).length; return { v: n, text: n + '枚' }; }));
-    add('マナ総量 6 以上', decks.map(d => { const n = nonLandsOf(d).filter(c => (c.cmc || 0) >= 6).length; return { v: n, text: n + '枚' }; }));
+    const summaries = decks.map(d => summarizeNonLands(d.cards));
+    const countCell = (n) => ({ v: n, text: n + '枚' });
+    // マナ総量が test に当てはまる、土地以外のカードの枚数
+    const cmcCount = (d, test) => d.cards.filter(c => classifyCardType(c.typeLine) !== 'land' && test(c.cmc || 0)).length;
+    add('平均マナ総量', summaries.map(s => ({ v: Math.round(s.averageCmc * 100) / 100, text: s.averageCmc.toFixed(2) })));
+    add('クリーチャー', summaries.map(s => countCell(s.creatures)));
+    add('マナ総量 2 以下', decks.map(d => countCell(cmcCount(d, cmc => cmc <= 2))));
+    add('マナ総量 6 以上', decks.map(d => countCell(cmcCount(d, cmc => cmc >= 6))));
 
     section('ターン別の出せるマナ（平均）');
     DECK_COMPARE_SIM_TURNS.forEach(tn => {
@@ -382,16 +372,12 @@ function renderDeckCompareDetails() {
 }
 
 function deckCompareArchetypeHtml(d) {
-    const counts = {};
-    Object.keys(archetypeConfig).forEach(k => { counts[k] = 0; });
-    (d.commander ? [d.commander] : []).concat(d.cards).forEach(c => {
-        (Array.isArray(c.roles) ? c.roles : []).forEach(r => { if (counts[r] !== undefined) counts[r]++; });
-    });
+    const counts = countDeckRoles(d.commander, d.cards);
     let html = '<div class="cmp-title">📊 アーキタイプ枠</div>';
     Object.keys(archetypeConfig).forEach(key => {
         const conf = archetypeConfig[key];
         const cnt = counts[key];
-        const color = cnt < conf.min ? 'var(--danger)' : (cnt > conf.max ? 'var(--warn)' : 'var(--success)');
+        const color = ARCHETYPE_STATUS_COLORS[archetypeStatus(cnt, conf)];
         html += '<div class="cmp-arch-row" title="' + conf.label + ': ' + cnt + '枚（推奨 ' + conf.min + '〜' + conf.max + '枚）">' +
             '<span class="l">' + roleMeta[key].icon + ' ' + conf.label + '</span>' +
             '<span class="bar"><i style="width:' + Math.min(100, Math.round(cnt / conf.max * 100)) + '%; background:' + color + ';"></i></span>' +
@@ -403,7 +389,6 @@ function deckCompareArchetypeHtml(d) {
 function deckCompareOddsHtml(d, rows) {
     const deck = d.cards;
     const byType = deckCompareOddsBy === 'type';
-    const percent = (p) => (p >= 0.995 && p < 1 ? '99' : Math.round(p * 100)) + '%';
     const cols = DECK_COMPARE_ODDS_TURNS.map(t => DRAW_ODDS_TURNS.indexOf(t));
     let html = '<div class="cmp-title">🎯 引ける確率（' + (byType ? '種別ごと・' : '') + deckCompareOddsAtLeast + '枚以上）</div><div class="cmp-odds">' +
         '<span class="h"></span>' + DECK_COMPARE_ODDS_TURNS.map(t => '<span class="h">' + (t === 0 ? '初手' : t + 'T') + '</span>').join('');
@@ -412,16 +397,14 @@ function deckCompareOddsHtml(d, rows) {
         html += '<span class="l" title="' + label + ' ' + row.count + '枚"><em>' + (byType ? '' : roleMeta[row.key].icon + ' ') + label + '</em><b>' + row.count + '</b></span>' +
             cols.map(i => {
                 const p = row.odds[i];
-                return '<span class="v' + (p >= 0.8 ? ' high' : (p < 0.5 ? ' low' : '')) + '">' + percent(p) + '</span>';
+                return '<span class="v' + (p >= 0.8 ? ' high' : (p < 0.5 ? ' low' : '')) + '">' + percentText(p) + '</span>';
             }).join('');
     });
     html += '</div>';
     // 初手の土地: ちょうどよい枚数と、少なすぎて事故になる確率
-    const lands = deck.filter(c => Array.isArray(c.roles) && c.roles.includes('land')).length;
-    const dist = buildHitDistribution(deck.length, lands, 7);
-    const fine = (p) => (p < 0.0995 ? (p * 100).toFixed(1) : Math.round(p * 100)) + '%';
-    html += '<div class="cmp-land">初手の土地 2〜4枚 <b>' + percent(dist.slice(2, 5).reduce((a, b) => a + b, 0)) + '</b>' +
-        '　0〜1枚 <b class="bad">' + fine((dist[0] || 0) + (dist[1] || 0)) + '</b></div>';
+    const dist = buildHitDistribution(deck.length, countRole(deck, 'land'), 7);
+    html += '<div class="cmp-land">初手の土地 2〜4枚 <b>' + percentText(dist.slice(2, 5).reduce((a, b) => a + b, 0)) + '</b>' +
+        '　0〜1枚 <b class="bad">' + finePercentText((dist[0] || 0) + (dist[1] || 0)) + '</b></div>';
     return html;
 }
 
@@ -437,10 +420,8 @@ function deckCompareCurveHtml(d, curve, curveMax) {
             '<i class="other" style="height:' + (100 - creaturePercent) + '%;"></i><i class="creature" style="height:' + creaturePercent + '%;"></i></span></span>' +
             '<span class="k">' + k + '</span></div>';
     });
-    const nonLands = d.cards.filter(c => classifyCardType(c.typeLine) !== 'land');
-    const avg = nonLands.length ? nonLands.reduce((sum, c) => sum + (c.cmc || 0), 0) / nonLands.length : 0;
-    const creatures = nonLands.filter(c => classifyCardType(c.typeLine) === 'creature').length;
-    html += '</div><div class="cmp-curve-note"><span class="curve-legend creature"></span>クリーチャー <b>' + creatures + '</b>　' +
-        '<span class="curve-legend other"></span>それ以外 <b>' + (nonLands.length - creatures) + '</b>　平均 <b>' + avg.toFixed(2) + '</b></div>';
+    const s = summarizeNonLands(d.cards);
+    html += '</div><div class="cmp-curve-note"><span class="curve-legend creature"></span>クリーチャー <b>' + s.creatures + '</b>　' +
+        '<span class="curve-legend other"></span>それ以外 <b>' + (s.count - s.creatures) + '</b>　平均 <b>' + s.averageCmc.toFixed(2) + '</b></div>';
     return html;
 }

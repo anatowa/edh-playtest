@@ -154,8 +154,7 @@ function renderDeckLibrary() {
         shown++;
         const tile = document.createElement('button');
         tile.className = 'deck-tile' + (id === currentDeckId ? ' current' : '');
-        const colorsHtml = info.colors === null ? '' :
-            (info.colors.length ? info.colors : ['C']).map(c => '<i class="ms ms-' + c.toLowerCase() + ' ms-cost"></i>').join('');
+        const colorsHtml = colorIdentityIconsHtml(info.colors);
         tile.innerHTML = '<span class="deck-tile-art">' +
             (info.imageUrl ? '<img src="' + escapeHtml(info.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</span>' +
             '<span class="deck-tile-body">' +

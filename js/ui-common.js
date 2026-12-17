@@ -56,6 +56,12 @@ function isModalOpen(id) {
     return el.classList.contains('show') || (id === 'imageAssignModal' && el.style.display === 'flex');
 }
 
+// 固有色のマナ記号を並べた HTML。colors が null（統率者のカード情報が未取得）なら空、無色なら {C} を出す
+function colorIdentityIconsHtml(colors) {
+    if (colors === null || colors === undefined) return '';
+    return (colors.length ? colors : ['C']).map(c => '<i class="ms ms-' + String(c).toLowerCase() + ' ms-cost"></i>').join('');
+}
+
 // モーダルと、その閉じ方。手前に出るものから順に並べる（Esc では一番手前だけを閉じる）
 const MODAL_CLOSERS = [
     ['dialogModal', () => closeDialog(null)],

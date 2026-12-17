@@ -532,14 +532,9 @@ function renderBuilderPreview() {
 
     const deckFilters = { type: currentFilterType, tag: currentTagFilter, name: currentNameFilter, cmc: currentCmcFilter, color: currentColorFilter };
     let displayMainCards = sortDeckCards(filterDeckCards(masterDeck, deckFilters), currentSortMode);
-    // 固有色外・同名の重複
+    // 禁止カード・固有色外・同名の重複など
     const ruleIssues = findDeckRuleIssues(masterCommander, masterDeck);
-    const issueTextOf = (c) => [
-        ruleIssues.banned.includes(c.name) ? '禁止カード' : '',
-        ruleIssues.notLegal.includes(c.name) ? '使用不可' : '',
-        ruleIssues.offColor.includes(c.name) ? '固有色外' : '',
-        ruleIssues.duplicates.includes(c.name) ? '同名が複数' : ''
-    ].filter(Boolean).join('・');
+    const issueTextOf = (c) => ruleIssueLabelOf(ruleIssues, c.name);
     const issueCount = masterDeck.concat(masterCommander ? [masterCommander] : []).filter(c => issueTextOf(c)).length;
     if (issueCount === 0) currentIssueFilter = false;
     if (currentIssueFilter) displayMainCards = displayMainCards.filter(c => issueTextOf(c));
@@ -547,12 +542,7 @@ function renderBuilderPreview() {
     if (warnEl) {
         warnEl.hidden = issueCount === 0;
         warnEl.classList.toggle('active', currentIssueFilter);
-        warnEl.innerText = '⚠ ' + [
-            ruleIssues.banned.length ? '禁止カード ' + ruleIssues.banned.length + '種' : '',
-            ruleIssues.notLegal.length ? '使用不可 ' + ruleIssues.notLegal.length + '種' : '',
-            ruleIssues.offColor.length ? '固有色外 ' + ruleIssues.offColor.length + '種' : '',
-            ruleIssues.duplicates.length ? '同名が複数 ' + ruleIssues.duplicates.length + '種' : ''
-        ].filter(Boolean).join(' ／ ');
+        warnEl.innerText = '⚠ ' + summarizeRuleIssues(ruleIssues, '種').join(' ／ ');
     }
 
 
