@@ -70,6 +70,7 @@ const MODAL_CLOSERS = [
     ['peekModal', () => closePeekModal()],
     ['searchModal', () => closeSearchModal()],
     ['zoneModal', () => closeZoneModal()],
+    ['deckCompareModal', () => closeDeckCompare()],
     ['deckLibraryModal', () => closeDeckLibrary()]
 ];
 

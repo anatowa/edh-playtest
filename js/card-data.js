@@ -393,6 +393,78 @@ function findDeckRuleIssues(commander, deck) {
     return { offColor, duplicates, banned, notLegal };
 }
 
+// デッキに保存してあるカードごとの設定（タグ、マナソース、画像、カード情報）を、カードに反映する。
+// migrateRoles が真なら、旧ルールの自動推定のままのタグを現在のルールで推定し直す
+const ROLE_RULE_VERSION = 2;
+function applySavedCardData(cardObj, nameKey, savedCustomData, migrateRoles) {
+    const custom = savedCustomData[nameKey] || savedCustomData[sanitizeSearchKeyword(nameKey)];
+    if (custom) {
+        const fromCache = hasCardData(cardObj);
+        // カード情報が無いまま保存された自動推定のタグは、取得済みの情報から付けたタグを上書きしない
+        const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(x => b.includes(x));
+        const savedWithoutData = !custom.typeLine || custom.typeLine === 'Other';
+        let provisional = false;
+        if (fromCache && savedWithoutData) {
+            const blank = createSafeCardObject({ name: cardObj.name, isLand: cardObj.isLand }, cardObj.name);
+            provisional = (!Array.isArray(custom.roles) || sameSet(custom.roles, blank.roles)) &&
+                          (!Array.isArray(custom.manaSources) || sameSet(custom.manaSources, blank.manaSources));
+        }
+        if (!provisional && Array.isArray(custom.roles)) cardObj.roles = [...custom.roles];
+        if (!provisional && Array.isArray(custom.manaSources)) cardObj.manaSources = [...custom.manaSources];
+        if (custom.imageUrl) cardObj.imageUrl = custom.imageUrl;
+        if (custom.backFace) cardObj.backFace = { ...custom.backFace };
+        // キャッシュが消えていても、デッキに保存した情報から復元する
+        if (!hasCardData(cardObj) && custom.typeLine && custom.typeLine !== 'Other') {
+            cardObj.typeLine = custom.typeLine;
+            cardObj.manaCost = custom.manaCost || '';
+            cardObj.cmc = typeof custom.cmc === 'number' ? custom.cmc : 0;
+            cardObj.isLand = !!custom.isLand;
+            if (typeof custom.oracleText === 'string') cardObj.oracleText = custom.oracleText;
+        }
+        // ルール文まで復元できなかったカードは producedMana を未取得のままにして、再取得の対象にする
+        const complete = fromCache || typeof custom.oracleText === 'string';
+        if (complete && !Array.isArray(cardObj.producedMana) && Array.isArray(custom.producedMana)) {
+            cardObj.producedMana = [...custom.producedMana];
+        }
+        if (!cardObj.commanderLegality && custom.commanderLegality) cardObj.commanderLegality = custom.commanderLegality;
+    }
+    // 枠タグが旧ルールの自動推定のままなら、現在のルールで推定し直す（手で変更したタグは残す）。
+    // デッキごとに一度だけ行う。毎回行うと、手で旧ルールと同じ内容に戻したタグまで書き換えてしまう
+    if (migrateRoles && hasCardData(cardObj) && cardObj.oracleText && Array.isArray(cardObj.roles)) {
+        const legacyRoles = inferDefaultRolesLegacy(cardObj);
+        if (cardObj.roles.length === legacyRoles.length && cardObj.roles.every(r => legacyRoles.includes(r))) {
+            cardObj.roles = inferDefaultRoles(cardObj);
+        }
+    }
+}
+
+// 保存してあるデッキ1つ分のカードを、リストと保存済みの設定、カード情報のキャッシュから組み立てる（キャッシュには書き込まない）。
+// 開いていないデッキを分析するために使う。戻り値: { commander, cards }（リストが空なら commander は null）
+function buildSavedDeckCards(deck, cache) {
+    const lines = String((deck && deck.list) || '').split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    if (lines.length === 0) return { commander: null, cards: [] };
+    const saved = (deck && deck.customCardData) || {};
+    const migrateRoles = ((deck && deck.rolesRuleVersion) || 1) < ROLE_RULE_VERSION;
+    const known = cache || {};
+    const cardOf = (name) => {
+        const clean = sanitizeSearchKeyword(name) || name;
+        const hit = known[name] || (known[clean] ? { ...known[clean], name: name } : null);
+        const isLand = BASIC_LAND_NAMES.includes(clean);
+        const card = createSafeCardObject(hit || { name: name, typeLine: isLand ? 'Basic Land' : 'Other', isLand: isLand }, name);
+        applySavedCardData(card, name, saved, migrateRoles);
+        return card;
+    };
+    const commander = cardOf(lines[0].replace(/^\d+\s*/, ''));
+    commander.isCommander = true;
+    const cards = [];
+    lines.slice(1).forEach(line => {
+        const m = line.match(/^(\d+)\s+(.+)$/);
+        const count = m ? Math.max(1, Math.min(99, parseInt(m[1], 10))) : 1;
+        for (let i = 0; i < count; i++) cards.push(cardOf(m ? m[2] : line));
+    });
+    return { commander: commander, cards: cards };
+}
+
 // 保存してあるデッキ1つ分の見出し（統率者名、枚数、固有色、統率者の画像）を、リストと保存済みのカード情報から作る。
 // colors は統率者のカード情報が未取得なら null
 function summarizeSavedDeck(deck) {
@@ -482,6 +554,20 @@ function buildDrawOddsTable(deck, atLeast, by) {
         return DRAW_ODDS_TYPE_KEYS.map(key => rowOf(key, types.filter(t => t === key).length)).filter(row => row.key !== 'other' || row.count > 0);
     }
     return Object.keys(archetypeConfig).map(key => rowOf(key, cards.filter(c => Array.isArray(c.roles) && c.roles.includes(key)).length));
+}
+
+// 比較表の1行で、いちばん良い値に 'best'、いちばん悪い値に 'worst' を付ける。better は 'high'（大きいほど良い）か 'low'。
+// 数値でない値（計算前など）は比べない。比べられる値が2つ未満のときや、全部同じ値のときは何も付けない
+function markBestValues(values, better) {
+    const nums = values.filter(v => typeof v === 'number' && isFinite(v));
+    const marks = values.map(() => '');
+    if (nums.length < 2) return marks;
+    const hi = Math.max(...nums);
+    const lo = Math.min(...nums);
+    if (hi === lo) return marks;
+    const best = better === 'low' ? lo : hi;
+    const worst = better === 'low' ? hi : lo;
+    return values.map(v => (v === best ? 'best' : (v === worst ? 'worst' : '')));
 }
 
 // マナカーブの区分（0〜5 と 6以上）

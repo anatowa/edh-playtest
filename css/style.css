@@ -124,6 +124,9 @@ header {
 }
 .tab-btn:hover { color: #fff; background: var(--surface-2); }
 .tab-btn.active { background: var(--accent); color: #fff; }
+/* デッキ比較は画面の切り替えではなく小窓を開くボタンなので、タブとは区切って枠線で見せる */
+.tab-btn.compare { border: 1px solid var(--border-strong); margin: 0 4px; }
+.tab-btn.compare:disabled { opacity: 0.4; cursor: not-allowed; background: transparent; color: var(--text-dim); }
 
 /* ---------------- ボタン ---------------- */
 .secondary-btn, .icon-btn, .primary-btn, .list-btn {
@@ -2180,4 +2183,106 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .deck-row:hover .deck-row-move, .deck-row:hover .deck-row-remove { display: inline-block; }
 @media (hover: none) {
     .deck-row-move, .deck-row-remove { display: inline-block; }
+}
+
+/* デッキの比較。上から、色分けした見出し → 重ねたグラフ → 項目ごとの表 → デッキごとの詳細（折りたたみ） */
+.modal-card.deck-compare { width: min(1500px, 96vw); height: 92vh; max-height: 92vh; }
+.cmp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.cmp-picker { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 300px; min-width: 0; }
+.cmp-odds-controls { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; }
+.cmp-pick { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; font-family: inherit; font-size: 12px; color: var(--text-dim); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; cursor: pointer; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.cmp-pick:hover { color: #fff; border-color: var(--border-strong); }
+.cmp-pick.active { background: var(--surface-3); border-color: var(--deck-color); color: #fff; font-weight: 700; }
+.cmp-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--deck-color, var(--accent)); margin-right: 5px; vertical-align: 0; }
+.cmp-main { display: flex; flex-direction: column; gap: 12px; }
+.cmp-main[hidden] { display: none; }
+/* 見出し: デッキごとの小さなカード */
+.cmp-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.cmp-deck { display: flex; gap: 10px; padding: 8px 10px 8px 8px; background: var(--surface-2); border: 1px solid var(--border); border-top: 4px solid var(--deck-color); border-radius: 8px; min-width: 0; }
+.cmp-deck-art { flex: none; width: 64px; aspect-ratio: 300 / 418; border-radius: 5px; overflow: hidden; background: var(--surface-3); }
+.cmp-deck-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cmp-deck-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.cmp-deck-name { font-size: 15px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-deck-name small { font-size: 10px; font-weight: 600; color: var(--accent-strong, #8fb0ff); }
+.cmp-deck-commander { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cmp-open { margin-left: auto; padding: 2px 10px; font-family: inherit; font-size: 11px; color: var(--text-dim); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
+.cmp-open:hover { color: #fff; border-color: var(--border-strong); }
+.cmp-warn { font-size: 10.5px; color: var(--warn); line-height: 1.4; }
+/* 重ねたグラフ */
+.cmp-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.cmp-chart svg { display: block; width: 100%; height: auto; }
+.cmp-chart .ms-grid { stroke: var(--border); stroke-width: 1; }
+.cmp-chart .ms-axis { fill: var(--muted); font-size: 10px; }
+.cmp-chart .ms-ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
+.cmp-sim-line { fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.cmp-sim-dot { fill: var(--surface); stroke-width: 1.2; }
+.cmp-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--text-dim); }
+.cmp-legend span { display: inline-flex; align-items: center; max-width: 100%; }
+.cmp-legend small { color: var(--muted); margin-left: 4px; }
+.cmp-legend small.cmp-na { color: var(--warn); }
+.cmp-chart-note { font-size: 10.5px; color: var(--muted); }
+/* 項目ごとの表。列はデッキ（見出しにデッキの色）。最初の列は項目名で、横にスクロールしても残す */
+.cmp-table-wrap { overflow-x: auto; }
+/* デッキが少ないときに列が広がりすぎて、項目名と値が離れないよう幅は中身に合わせる */
+.cmp-table { width: auto; min-width: min(100%, 560px); border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.cmp-table th, .cmp-table td { padding: 4px 10px; white-space: nowrap; }
+.cmp-table thead th { text-align: right; color: #fff; font-weight: 700; border-bottom: 2px solid var(--deck-color, var(--border)); max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.cmp-table tbody th { text-align: left; font-weight: 400; color: var(--text-dim); position: sticky; left: 0; background: var(--surface); }
+.cmp-table tbody th small { color: var(--muted); font-size: 10px; margin-left: 4px; }
+.cmp-table thead th:first-child { position: sticky; left: 0; background: var(--surface); }
+.cmp-table td { text-align: right; color: var(--text); border-bottom: 1px solid var(--border); min-width: 110px; }
+.cmp-table tbody tr:not(.cmp-sec) th { border-bottom: 1px solid var(--border); }
+.cmp-table td small { color: var(--muted); font-size: 10px; margin-left: 5px; }
+.cmp-table tr.cmp-sec th { padding-top: 12px; font-weight: 700; color: #fff; font-size: 12px; border-bottom: 1px solid var(--border-strong); }
+.cmp-table td.best { color: var(--success); font-weight: 700; background: rgba(79, 195, 138, 0.1); }
+.cmp-table td.worst { color: #ff8a7a; background: rgba(229, 83, 61, 0.08); }
+.cmp-table td.ok { color: var(--success); }
+.cmp-table td.under { color: var(--danger); font-weight: 700; }
+.cmp-table td.over { color: var(--warn); font-weight: 700; }
+.cmp-key.best { color: var(--success); }
+.cmp-key.worst { color: #ff8a7a; }
+/* デッキごとの詳細（折りたたみ）。1デッキ1列で、段の高さを全列でそろえる */
+.cmp-details > summary { cursor: pointer; color: var(--text-dim); font-size: 12.5px; font-weight: 600; padding: 6px 2px; }
+.cmp-details > summary:hover { color: #fff; }
+.cmp-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); gap: 8px 12px; padding: 6px 0 2px; overflow-x: auto; align-content: start; }
+.cmp-cell { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.cmp-cell.name { border-top: 4px solid var(--deck-color); padding: 6px 10px; }
+.cmp-col-name { color: #fff; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-title { font-weight: 700; color: #fff; font-size: 12px; margin-bottom: 2px; }
+.cmp-arch-row { display: grid; grid-template-columns: 82px 1fr 24px 34px; align-items: center; gap: 6px; height: 19px; }
+.cmp-arch-row .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
+.cmp-arch-row .bar { height: 5px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+.cmp-arch-row .bar i { display: block; height: 100%; border-radius: 3px; }
+.cmp-arch-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.cmp-arch-row .rec { font-size: 9.5px; color: var(--muted); white-space: nowrap; }
+.cmp-odds { display: grid; grid-template-columns: minmax(96px, 1.8fr) repeat(4, minmax(30px, 1fr)); grid-auto-rows: 19px; align-items: center; gap: 0 4px; }
+.cmp-odds .h { color: var(--muted); font-size: 10px; text-align: right; }
+.cmp-odds .l { display: flex; gap: 4px; min-width: 0; white-space: nowrap; color: var(--text-dim); }
+.cmp-odds .l em { font-style: normal; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cmp-odds .l b { flex: none; color: #fff; }
+.cmp-odds .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.cmp-odds .v.high { color: var(--success); font-weight: 700; }
+.cmp-odds .v.low { color: var(--muted); }
+.cmp-land { margin-top: 4px; color: var(--text-dim); font-size: 11px; }
+.cmp-land b { color: #fff; }
+.cmp-land b.bad { color: var(--warn); }
+.cmp-curve { display: flex; gap: 4px; height: 110px; }
+.cmp-curve-col { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.cmp-curve-col .n { font-size: 10px; color: var(--text-dim); height: 13px; font-variant-numeric: tabular-nums; }
+.cmp-curve-col .area { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
+.cmp-curve-col .bar { width: 100%; max-width: 26px; min-height: 2px; display: flex; flex-direction: column; overflow: hidden; border-radius: 3px 3px 0 0; background: var(--accent); }
+.cmp-curve-col .bar i { display: block; }
+.cmp-curve-col .bar i.other { background: var(--accent); }
+.cmp-curve-col .bar i.creature { background: #e8943a; }
+.cmp-curve-col .k { font-size: 10px; color: var(--muted); margin-top: 2px; }
+.cmp-curve-note { font-size: 10.5px; color: var(--text-dim); }
+.cmp-curve-note b { color: #fff; }
+@media (max-width: 700px) {
+    .cmp-grid { grid-auto-columns: minmax(240px, 82vw); }
+    .cmp-odds { grid-template-columns: minmax(78px, 1.6fr) repeat(4, minmax(28px, 1fr)); }
+    .cmp-charts { grid-template-columns: 1fr; }
+    .cmp-table th, .cmp-table td { padding: 4px 6px; }
+    .cmp-table td { min-width: 60px; }
+    .cmp-table { min-width: 0; font-size: 12px; }
 }

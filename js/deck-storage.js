@@ -90,6 +90,7 @@ function updateDeckSelectorOptions(selectId = currentDeckId) {
         if (id === selectId) opt.selected = true;
         selector.appendChild(opt);
     }
+    updateDeckCompareButton();
 }
 
 function loadCurrentDeckIntoTextarea() {

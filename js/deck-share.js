@@ -240,6 +240,7 @@ async function openSharedDeckFromUrl() {
     loadCurrentDeckIntoTextarea();
 
     document.body.classList.add('shared-view');
+    updateDeckCompareButton();
     const bar = document.getElementById('sharedDeckBar');
     if (bar) bar.style.display = '';
     const nameEl = document.getElementById('sharedDeckName');

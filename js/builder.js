@@ -191,51 +191,10 @@ function loadDeckData(opts) {
     let expandedDeck = expandLines(mainDeckLines);
     let expandedCandidate = expandLines(candidateLines);
 
-    const ROLE_RULE_VERSION = 2;
     const deckEntry = decksData[currentDeckId];
     const migrateRoles = !!deckEntry && (deckEntry.rolesRuleVersion || 1) < ROLE_RULE_VERSION;
 
-    const applyCustomToCard = (cardObj, nameKey) => {
-        const custom = savedCustomData[nameKey] || savedCustomData[sanitizeSearchKeyword(nameKey)];
-        if (custom) {
-            const fromCache = hasCardData(cardObj);
-            // カード情報が無いまま保存された自動推定のタグは、取得済みの情報から付けたタグを上書きしない
-            const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(x => b.includes(x));
-            const savedWithoutData = !custom.typeLine || custom.typeLine === 'Other';
-            let provisional = false;
-            if (fromCache && savedWithoutData) {
-                const blank = createSafeCardObject({ name: cardObj.name, isLand: cardObj.isLand }, cardObj.name);
-                provisional = (!Array.isArray(custom.roles) || sameSet(custom.roles, blank.roles)) &&
-                              (!Array.isArray(custom.manaSources) || sameSet(custom.manaSources, blank.manaSources));
-            }
-            if (!provisional && Array.isArray(custom.roles)) cardObj.roles = [...custom.roles];
-            if (!provisional && Array.isArray(custom.manaSources)) cardObj.manaSources = [...custom.manaSources];
-            if (custom.imageUrl) cardObj.imageUrl = custom.imageUrl;
-            if (custom.backFace) cardObj.backFace = { ...custom.backFace };
-            // キャッシュが消えていても、デッキに保存した情報から復元する
-            if (!hasCardData(cardObj) && custom.typeLine && custom.typeLine !== 'Other') {
-                cardObj.typeLine = custom.typeLine;
-                cardObj.manaCost = custom.manaCost || '';
-                cardObj.cmc = typeof custom.cmc === 'number' ? custom.cmc : 0;
-                cardObj.isLand = !!custom.isLand;
-                if (typeof custom.oracleText === 'string') cardObj.oracleText = custom.oracleText;
-            }
-            // ルール文まで復元できなかったカードは producedMana を未取得のままにして、再取得の対象にする
-            const complete = fromCache || typeof custom.oracleText === 'string';
-            if (complete && !Array.isArray(cardObj.producedMana) && Array.isArray(custom.producedMana)) {
-                cardObj.producedMana = [...custom.producedMana];
-            }
-            if (!cardObj.commanderLegality && custom.commanderLegality) cardObj.commanderLegality = custom.commanderLegality;
-        }
-        // 枠タグが旧ルールの自動推定のままなら、現在のルールで推定し直す（手で変更したタグは残す）。
-        // デッキごとに一度だけ行う。毎回行うと、手で旧ルールと同じ内容に戻したタグまで書き換えてしまう
-        if (migrateRoles && hasCardData(cardObj) && cardObj.oracleText && Array.isArray(cardObj.roles)) {
-            const legacyRoles = inferDefaultRolesLegacy(cardObj);
-            if (cardObj.roles.length === legacyRoles.length && cardObj.roles.every(r => legacyRoles.includes(r))) {
-                cardObj.roles = inferDefaultRoles(cardObj);
-            }
-        }
-    };
+    const applyCustomToCard = (cardObj, nameKey) => applySavedCardData(cardObj, nameKey, savedCustomData, migrateRoles);
 
     try {
         const loadCards = (names) => names.map(name => {

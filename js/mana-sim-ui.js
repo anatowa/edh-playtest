@@ -1,16 +1,24 @@
 // ターン別の出せるマナのグラフと、前提を説明する小窓。
 // 分類やシミュレーションのルールを変えたら、openManaSimInfo の説明文も合わせて直すこと。
 
-let manaSimCache = { signature: '', result: null };
+// 計算結果は、デッキの中身（分類結果）ごとに覚えておく。デッキの比較で複数のデッキを行き来しても計算し直さない
+const manaSimCache = new Map();
+const MANA_SIM_CACHE_MAX = 12;
 
 // 今のデッキでの結果を返す（デッキが変わらないかぎり計算し直さない）。計算できないときは { reason }
 function getManaSimResult() {
-    const total = (masterCommander ? 1 : 0) + (masterDeck || []).length;
+    return getManaSimResultFor(masterCommander, masterDeck);
+}
+
+// 指定したデッキ（統率者と、それ以外のカード）での結果を返す
+function getManaSimResultFor(commander, deck) {
+    const cards = deck || [];
+    const total = (commander ? 1 : 0) + cards.length;
     if (total !== 100) return { reason: '100枚のデッキで計算します（現在 ' + total + '枚）' };
-    const unknown = (masterDeck || []).filter(c => !hasCardData(c)).length;
+    const unknown = cards.filter(c => !hasCardData(c)).length;
     if (unknown > 0) return { reason: 'カード情報の取得後に計算します（未取得 ' + unknown + '枚）' };
 
-    const descs = (masterDeck || []).map(c => {
+    const descs = cards.map(c => {
         const d = classifyForManaSim(c);
         d.basic = /basic/i.test(String(createSafeCardObject(c).typeLine || ''));
         return d;
@@ -23,7 +31,7 @@ function getManaSimResult() {
         d.perLand = landDescs.length > 0 ? d.perLand * hit / landDescs.length : 0;
     });
     const signature = descs.map(d => JSON.stringify(d)).sort().join(';');
-    if (manaSimCache.signature === signature && manaSimCache.result) return manaSimCache.result;
+    if (manaSimCache.has(signature)) return manaSimCache.get(signature);
 
     const averages = simulateManaByTurn(descs, MANA_SIM_TRIALS, MANA_SIM_TURNS, seededRandom(signature));
     const count = (kind) => descs.filter(d => d.kind === kind).length;
@@ -31,7 +39,8 @@ function getManaSimResult() {
         averages: averages, trials: MANA_SIM_TRIALS, descs: descs,
         counts: { land: count('land'), source: count('source') + count('boost'), fetch: count('fetch'), extra: count('extra'), draw: count('draw') }
     };
-    manaSimCache = { signature: signature, result: result };
+    if (manaSimCache.size >= MANA_SIM_CACHE_MAX) manaSimCache.delete(manaSimCache.keys().next().value);
+    manaSimCache.set(signature, result);
     return result;
 }
 
