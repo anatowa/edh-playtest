@@ -147,11 +147,10 @@ function keepOpeningHand() {
 // マリガンのぶんとして、手札の1枚を山札の下に置く
 function mulliganPutBottom(uid) {
     if (mulliganBottomPending <= 0) return;
-    const idx = hand.findIndex(c => String(c.uid) === String(uid));
-    if (idx === -1) return;
-    if (hand[idx].isCommander) { showToast('統率者は山札の下に置けません', 'warn'); return; }
-    const safeC = createSafeCardObject(hand.splice(idx, 1)[0]);
-    safeC.isFlipped = false;
+    const target = (hand || []).find(c => c && String(c.uid) === String(uid));
+    if (!target) return;
+    if (target.isCommander) { showToast('統率者は山札の下に置けません', 'warn'); return; }
+    const safeC = resetCardState(takeCardByUid(hand, uid));
     library.unshift(safeC);
     mulliganBottomPending--;
     renderPlayBoard();
@@ -340,23 +339,21 @@ function adjustCommanderTax(amount) {
 }
 
 function updateCountersDisplay() {
-    if (document.getElementById('manaW')) document.getElementById('manaW').innerText = manaPool.w;
-    if (document.getElementById('manaU')) document.getElementById('manaU').innerText = manaPool.u;
-    if (document.getElementById('manaB')) document.getElementById('manaB').innerText = manaPool.b;
-    if (document.getElementById('manaR')) document.getElementById('manaR').innerText = manaPool.r;
-    if (document.getElementById('manaG')) document.getElementById('manaG').innerText = manaPool.g;
-    if (document.getElementById('manaC')) document.getElementById('manaC').innerText = manaPool.c;
-    ['w', 'u', 'b', 'r', 'g', 'c'].forEach(k => {
+    const colors = ['w', 'u', 'b', 'r', 'g', 'c'];
+    colors.forEach(k => {
+        const valueEl = document.getElementById('mana' + k.toUpperCase());
+        if (valueEl) valueEl.innerText = manaPool[k];
         const cell = document.getElementById('manaCell' + k.toUpperCase());
         if (cell) cell.classList.toggle('has-mana', (manaPool[k] || 0) > 0);
     });
     // 合計を出しておくと、唱えられるかをひと目で判断できる
-    const manaTotal = ['w', 'u', 'b', 'r', 'g', 'c'].reduce((sum, k) => sum + (manaPool[k] || 0), 0);
+    const manaTotal = colors.reduce((sum, k) => sum + (manaPool[k] || 0), 0);
     const totalEl = document.getElementById('manaTotal');
     if (totalEl) { totalEl.innerText = manaTotal; totalEl.classList.toggle('has-mana', manaTotal > 0); }
     const clearBtn = document.getElementById('manaClearBtn');
     if (clearBtn) clearBtn.disabled = manaTotal === 0;
-    if (document.getElementById('commanderTaxCount')) document.getElementById('commanderTaxCount').innerText = commanderCastCount + '回';
+    const taxCountEl = document.getElementById('commanderTaxCount');
+    if (taxCountEl) taxCountEl.innerText = commanderCastCount + '回';
     const taxCostEl = document.getElementById('commanderTaxCost');
     if (taxCostEl) {
         taxCostEl.innerText = '追加 +' + (commanderCastCount * 2) + 'マナ';
@@ -416,7 +413,11 @@ function currentDropTarget(e) {
     }, { x: e.clientX, y: e.clientY });
 }
 
+// いま強調している置き先（'zone|cardUid'）。dragover は動かすたびに何度も届くので、変わったときだけ付け替える
+let dropHighlightKey = '';
+
 function clearDropHighlight() {
+    dropHighlightKey = '';
     document.querySelectorAll('.card-wrapper.drag-over').forEach(el => el.classList.remove('drag-over'));
     document.querySelectorAll('.zone-drag-over').forEach(el => el.classList.remove('zone-drag-over'));
 }
@@ -430,7 +431,10 @@ function setupPlayDragAndDrop() {
         if (!draggedCardUid) return;
         e.preventDefault();
         const target = currentDropTarget(e);
+        const key = (target.zone || '') + '|' + (target.cardUid || '');
+        if (key === dropHighlightKey) return;
         clearDropHighlight();
+        dropHighlightKey = key;
         if (target.cardUid) {
             const cardEl = Array.from(document.querySelectorAll('.battlefield-zone .battlefield-card')).find(el => el.dataset.uid === target.cardUid);
             if (cardEl) cardEl.classList.add('drag-over');
@@ -502,17 +506,30 @@ async function confirmResetGame() {
     if (masterCommander || (masterDeck || []).length > 0) showToast('新しいゲームを開始しました');
 }
 
+// uid のカードを list から取り出す（無ければ null）
+function takeCardByUid(list, uid) {
+    const idx = (list || []).findIndex(c => c && String(c.uid) === String(uid));
+    return idx === -1 ? null : list.splice(idx, 1)[0];
+}
+
+// 別の領域へ移すカードの写しを作る。戦場での状態（タップ・裏返し・カウンター・装着）は持ち越さない
+function resetCardState(card) {
+    const safeC = createSafeCardObject(card);
+    safeC.tapped = false;
+    safeC.isFlipped = false;
+    safeC.counters = 0;
+    safeC.attachedToUid = null;
+    return safeC;
+}
+
 function playFromHandToBattlefield(uid) {
-    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx === -1) return;
-    const card = hand.splice(idx, 1)[0];
-    if (card) {
-        const safeC = createSafeCardObject(card);
-        safeC.tapped = false;
-        // 手札で裏返してあれば、その面のまま戦場に出す
-        safeC.isLand = entersAsLand(safeC);
-        battlefield.push(safeC);
-    }
+    const card = takeCardByUid(hand, uid);
+    if (!card) return;
+    const safeC = createSafeCardObject(card);
+    safeC.tapped = false;
+    // 手札で裏返してあれば、その面のまま戦場に出す
+    safeC.isLand = entersAsLand(safeC);
+    battlefield.push(safeC);
     renderPlayBoard();
 }
 
@@ -602,154 +619,93 @@ function setTappedByUids(uids, tapped) {
     showToast(changed + '枚をまとめて' + (tapped ? 'タップ' : 'アンタップ') + 'しました');
 }
 
-function flipBattlefieldCardByUid(uid) {
-    const card = (battlefield || []).find(c => c && String(c.uid) === String(uid));
+// 両面カードを裏返す。list は戦場か手札
+function flipCardIn(list, uid) {
+    const card = (list || []).find(c => c && String(c.uid) === String(uid));
     if (!card || !card.backFace) return;
     card.isFlipped = !card.isFlipped;
     renderPlayBoard();
-    const disp = getDisplayCardFace(card);
-    showToast('「' + disp.name + '」に裏返しました');
+    showToast('「' + getDisplayCardFace(card).name + '」に裏返しました');
+}
+
+function flipBattlefieldCardByUid(uid) {
+    flipCardIn(battlefield, uid);
 }
 
 // 手札の両面カードを裏返す（どちらの面で出すかを、出す前に選べるように）
 function flipHandCardByUid(uid) {
-    const card = (hand || []).find(c => c && String(c.uid) === String(uid));
-    if (!card || !card.backFace) return;
-    card.isFlipped = !card.isFlipped;
-    renderPlayBoard();
-    const disp = getDisplayCardFace(card);
-    showToast('「' + disp.name + '」に裏返しました');
+    flipCardIn(hand, uid);
 }
 
 function castSpellFromHand(uid) {
-    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx !== -1) {
-        const card = hand.splice(idx, 1)[0];
-        if (card) {
-            const safeC = createSafeCardObject(card);
-            safeC.isFlipped = false;
-            // 統率者は墓地へ置かず、統率者領域に戻す
-            if (safeC.isCommander) commanderInZone = true;
-            else graveyard.push(safeC);
-        }
-        renderPlayBoard();
-    }
+    const card = takeCardByUid(hand, uid);
+    if (!card) return;
+    const safeC = resetCardState(card);
+    // 統率者は墓地へ置かず、統率者領域に戻す
+    if (safeC.isCommander) commanderInZone = true;
+    else graveyard.push(safeC);
+    renderPlayBoard();
 }
 
 // 手札から墓地に置く（統率者も墓地に置ける）
 function discardFromHand(uid) {
-    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx === -1) return;
-    const card = hand.splice(idx, 1)[0];
-    if (card) {
-        const safeC = createSafeCardObject(card);
-        safeC.isFlipped = false;
-        graveyard.push(safeC);
-    }
+    const card = takeCardByUid(hand, uid);
+    if (!card) return;
+    graveyard.push(resetCardState(card));
     renderPlayBoard();
 }
 
 function exileFromHand(uid) {
-    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx === -1) return;
-    const card = hand.splice(idx, 1)[0];
-    if (card) {
-        const safeC = createSafeCardObject(card);
-        safeC.isFlipped = false;
-        exile.push(safeC);
-    }
+    const card = takeCardByUid(hand, uid);
+    if (!card) return;
+    exile.push(resetCardState(card));
     renderPlayBoard();
 }
 
 function exileFromBattlefield(uid) {
-    const idx = (battlefield || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx === -1) return;
-    const card = battlefield.splice(idx, 1)[0];
+    const card = takeCardByUid(battlefield, uid);
+    if (!card) return;
     clearAttachmentsOnTargetLeave(uid);
-    if (card) {
-        const safeC = createSafeCardObject(card);
-        safeC.tapped = false;
-        safeC.isFlipped = false;
-        safeC.counters = 0;
-        safeC.attachedToUid = null;
-        // トークンは戦場を離れると消える
-        if (!safeC.isToken) exile.push(safeC);
-    }
+    // トークンは戦場を離れると消える
+    if (!card.isToken) exile.push(resetCardState(card));
     renderPlayBoard();
 }
 
 function returnToLibraryTopFromHand(uid) {
-    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx !== -1) {
-        const card = hand.splice(idx, 1)[0];
-        if (card) {
-            const safeC = createSafeCardObject(card);
-            safeC.tapped = false;
-            safeC.isFlipped = false;
-            safeC.counters = 0;
-            safeC.attachedToUid = null;
-            library.push(safeC);
-            showToast("「" + safeC.name + "」を山札の一番上に戻しました");
-        }
-        renderPlayBoard();
-    }
+    const card = takeCardByUid(hand, uid);
+    if (!card) return;
+    const safeC = resetCardState(card);
+    library.push(safeC);
+    showToast("「" + safeC.name + "」を山札の一番上に戻しました");
+    renderPlayBoard();
 }
 
 function returnToLibraryBottomFromHand(uid) {
-    const idx = (hand || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx !== -1) {
-        const card = hand.splice(idx, 1)[0];
-        if (card) {
-            const safeC = createSafeCardObject(card);
-            safeC.tapped = false;
-            safeC.isFlipped = false;
-            safeC.counters = 0;
-            safeC.attachedToUid = null;
-            library.unshift(safeC);
-            showToast("「" + safeC.name + "」を山札の一番下に送りました");
-        }
-        renderPlayBoard();
-    }
+    const card = takeCardByUid(hand, uid);
+    if (!card) return;
+    const safeC = resetCardState(card);
+    library.unshift(safeC);
+    showToast("「" + safeC.name + "」を山札の一番下に送りました");
+    renderPlayBoard();
 }
 
 // 統率者は、ふつうは統率者領域に戻す。commanderToGraveyard を渡したときだけ墓地に置く
 function destroyFromBattlefield(uid, commanderToGraveyard) {
-    const idx = (battlefield || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx !== -1) {
-        const card = battlefield.splice(idx, 1)[0];
-        clearAttachmentsOnTargetLeave(uid);
-        if (card) {
-            let safeC = createSafeCardObject(card);
-            safeC.counters = 0;
-            safeC.attachedToUid = null;
-            safeC.isFlipped = false;
-            if (safeC.isCommander && !commanderToGraveyard) { 
-                commanderInZone = true; 
-            } else if (!safeC.isToken) { 
-                safeC.tapped = false;
-                graveyard.push(safeC); 
-            }
-        }
-        renderPlayBoard();
-    }
+    const card = takeCardByUid(battlefield, uid);
+    if (!card) return;
+    clearAttachmentsOnTargetLeave(uid);
+    if (card.isCommander && !commanderToGraveyard) commanderInZone = true;
+    else if (!card.isToken) graveyard.push(resetCardState(card));
+    renderPlayBoard();
 }
 
 function returnToHandFromBattlefield(uid) {
-    const idx = (battlefield || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx !== -1) {
-        const card = battlefield.splice(idx, 1)[0];
-        clearAttachmentsOnTargetLeave(uid);
-        if (card) {
-            let safeC = createSafeCardObject(card);
-            safeC.tapped = false;
-            safeC.isFlipped = false;
-            safeC.counters = 0;
-            safeC.attachedToUid = null;
-            // 統率者も手札に戻せる（バウンスされたとき）。手札から出し直すときは統率者税がかからない
-            if (!safeC.isToken) hand.push(safeC);
-        }
-        renderPlayBoard();
-    }
+    const card = takeCardByUid(battlefield, uid);
+    if (!card) return;
+    clearAttachmentsOnTargetLeave(uid);
+    // 統率者も手札に戻せる（バウンスされたとき）。手札から出し直すときは統率者税がかからない
+    if (!card.isToken) hand.push(resetCardState(card));
+    renderPlayBoard();
 }
 
 function handleDragStart(e, uid) {
@@ -779,13 +735,9 @@ function finishDrag() {
 // ドラッグ中のカードを、いまある場所（手札・戦場・墓地・追放領域）から取り出す。
 // leavingBattlefield が true のときは戦場を離れるので、付いていた装着を外す
 function takeDraggedCard(leavingBattlefield) {
-    const pull = (list) => {
-        const idx = (list || []).findIndex(c => c && String(c.uid) === draggedCardUid);
-        return idx === -1 ? null : list.splice(idx, 1)[0];
-    };
-    let card = pull(hand) || pull(graveyard) || pull(exile);
+    let card = takeCardByUid(hand, draggedCardUid) || takeCardByUid(graveyard, draggedCardUid) || takeCardByUid(exile, draggedCardUid);
     if (card) { card.tapped = false; return card; }
-    card = pull(battlefield);
+    card = takeCardByUid(battlefield, draggedCardUid);
     if (card && leavingBattlefield) clearAttachmentsOnTargetLeave(draggedCardUid);
     return card;
 }
@@ -832,25 +784,8 @@ function dropToZone(e, targetZone) {
     if (!draggedCardUid) return;
 
     const card = takeDraggedCard(true);
-
-    if (card) {
-        let safeC = createSafeCardObject(card);
-        safeC.counters = 0;
-        safeC.attachedToUid = null;
-        safeC.isFlipped = false;
-        if (targetZone === 'hand') { 
-            safeC.tapped = false; 
-            if (!safeC.isToken) {
-                hand.push(safeC); 
-            }
-        }
-        else if (targetZone === 'graveyard' || targetZone === 'exile') {
-            // 統率者も墓地・追放領域に置ける（領域へ戻したいときは、統率者領域の「領域に戻す」を使う）
-            safeC.tapped = false;
-            if (!safeC.isToken) {
-                (targetZone === 'exile' ? exile : graveyard).push(safeC);
-            }
-        }
-    }
+    // トークンは戦場を離れると消える。統率者も墓地・追放領域に置ける（領域へ戻したいときは、統率者領域の「領域に戻す」を使う）
+    const zones = { hand: hand, graveyard: graveyard, exile: exile };
+    if (card && !card.isToken && zones[targetZone]) zones[targetZone].push(resetCardState(card));
     renderPlayBoard();
 }

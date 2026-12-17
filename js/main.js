@@ -142,6 +142,11 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // 別のタブがカード情報のキャッシュを書き換えたら、覚えている内容を捨てて読み直す
+    window.addEventListener('storage', (e) => {
+        if (e.key === null || e.key === CARD_CACHE_KEY) dropCardCacheMemo();
+    });
+
     initHoverPreview();
     initPriceSearch();
 

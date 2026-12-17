@@ -142,8 +142,7 @@ function applyImageUrlToCardObj(cardObj, targetName, normalizedTargetName, image
 
             // 仮データだったカードは、取得した情報から枠・マナソースを推定し直す
             if (wasPlaceholder) {
-                const basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
-                const isLand = basicLands.includes(cName) || String(cardObj.typeLine || '').toLowerCase().includes('land');
+                const isLand = BASIC_LAND_NAMES.includes(cName) || String(cardObj.typeLine || '').toLowerCase().includes('land');
                 if (!keepZone) cardObj.isLand = isLand;
                 const fresh = createSafeCardObject({ name: cName, typeLine: cardObj.typeLine, oracleText: cardObj.oracleText, manaCost: cardObj.manaCost, cmc: cardObj.cmc, isLand: isLand, producedMana: Array.isArray(cardData.produced_mana) ? cardData.produced_mana : [] }, cName);
                 cardObj.roles = fresh.roles;
@@ -177,8 +176,7 @@ function applyScryfallDataToCard(originalName, cardData, imageUrl) {
     let oracleText = (cardData && (cardData.oracle_text || (cardData.card_faces ? cardData.card_faces.map(f => f.oracle_text).join(' ') : ''))) || (existingCached && existingCached.oracleText) || '';
     let manaCost = (cardData && cardData.mana_cost !== undefined ? cardData.mana_cost : (cardData && cardData.card_faces && cardData.card_faces[0] ? cardData.card_faces[0].mana_cost : '')) || (existingCached && existingCached.manaCost) || '';
     let cmc = (cardData && cardData.cmc !== undefined) ? cardData.cmc : ((existingCached && existingCached.cmc) || 0);
-    let basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
-    let isLand = basicLands.includes(targetName) || basicLands.includes(normalizedTarget) || typeLine.toLowerCase().includes('land');
+    let isLand = BASIC_LAND_NAMES.includes(targetName) || BASIC_LAND_NAMES.includes(normalizedTarget) || typeLine.toLowerCase().includes('land');
 
     let baseCard = {
         uid: (existingCached && existingCached.uid) || ('card_' + Math.random().toString(36).substr(2, 9)),

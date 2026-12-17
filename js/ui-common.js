@@ -56,26 +56,31 @@ function isModalOpen(id) {
     return el.classList.contains('show') || (id === 'imageAssignModal' && el.style.display === 'flex');
 }
 
+// モーダルと、その閉じ方。手前に出るものから順に並べる（Esc では一番手前だけを閉じる）
+const MODAL_CLOSERS = [
+    ['dialogModal', () => closeDialog(null)],
+    ['imageModal', () => closeModal()],
+    ['manaSimInfoModal', () => closeManaSimInfo()],
+    ['handSimModal', () => closeHandSimulation()],
+    ['openingHandModal', () => closeOpeningHand()],
+    ['imageAssignModal', () => closeImageAssignModal()],
+    ['attachModal', () => closeAttachModal()],
+    ['tokenModal', () => closeTokenModal()],
+    ['swapModal', () => closeSwapModal()],
+    ['tagModal', () => closeTagModal()],
+    ['peekModal', () => closePeekModal()],
+    ['searchModal', () => closeSearchModal()],
+    ['zoneModal', () => closeZoneModal()],
+    ['deckLibraryModal', () => closeDeckLibrary()]
+];
+
 function isAnyModalOpen() {
-    return ['dialogModal', 'imageModal', 'manaSimInfoModal', 'handSimModal', 'openingHandModal', 'imageAssignModal', 'attachModal', 'tokenModal', 'swapModal', 'tagModal', 'peekModal', 'searchModal', 'zoneModal', 'deckLibraryModal'].some(isModalOpen);
+    return MODAL_CLOSERS.some(entry => isModalOpen(entry[0]));
 }
 
-// Esc では一番手前に出ているものだけを閉じる
 function closeTopmostModal() {
-    if (isModalOpen('dialogModal')) { closeDialog(null); return; }
-    if (isModalOpen('imageModal')) { closeModal(); return; }
-    if (isModalOpen('manaSimInfoModal')) { closeManaSimInfo(); return; }
-    if (isModalOpen('handSimModal')) { closeHandSimulation(); return; }
-    if (isModalOpen('openingHandModal')) { closeOpeningHand(); return; }
-    if (isModalOpen('imageAssignModal')) { closeImageAssignModal(); return; }
-    if (isModalOpen('attachModal')) { closeAttachModal(); return; }
-    if (isModalOpen('tokenModal')) { closeTokenModal(); return; }
-    if (isModalOpen('swapModal')) { closeSwapModal(); return; }
-    if (isModalOpen('tagModal')) { closeTagModal(); return; }
-    if (isModalOpen('peekModal')) { closePeekModal(); return; }
-    if (isModalOpen('searchModal')) { closeSearchModal(); return; }
-    if (isModalOpen('zoneModal')) { closeZoneModal(); return; }
-    if (isModalOpen('deckLibraryModal')) { closeDeckLibrary(); return; }
+    const open = MODAL_CLOSERS.find(entry => isModalOpen(entry[0]));
+    if (open) open[1]();
 }
 
 // 拡大プレビューの大きさと位置を決める。large のときは、クリックで開く拡大表示と同じくらいの大きさにする。

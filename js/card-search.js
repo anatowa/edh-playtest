@@ -182,8 +182,7 @@ function addCardToTextArea(cardName, targetType, cardDataObj = null) {
         let oracleText = cardDataObj.oracle_text || (cardDataObj.card_faces ? cardDataObj.card_faces.map(f => f.oracle_text).join(' ') : '') || '';
         let manaCost = cardDataObj.mana_cost || (cardDataObj.card_faces ? cardDataObj.card_faces[0].mana_cost : '') || '';
         let cmc = cardDataObj.cmc !== undefined ? cardDataObj.cmc : 0;
-        let basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
-        let isLand = basicLands.includes(cardName) || typeLine.toLowerCase().includes('land');
+        let isLand = BASIC_LAND_NAMES.includes(cardName) || typeLine.toLowerCase().includes('land');
 
         let cardObj = {
             uid: 'card_' + Math.random().toString(36).substr(2, 9),
@@ -205,7 +204,6 @@ function addCardToTextArea(cardName, targetType, cardDataObj = null) {
     if (textarea) {
         let val = textarea.value.trim();
         textarea.value = val ? (val + '\n1 ' + cardName) : ('1 ' + cardName);
-        saveDecksToStorage();
         showToast("🎵「" + cardName + "」を" + (targetType === 'main' ? 'メイン' : '候補枠') + "に追加しました");
         loadDeckData();
     }

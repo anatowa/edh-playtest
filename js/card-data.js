@@ -4,25 +4,62 @@
 
 const CARD_CACHE_KEY = 'edh_card_data_cache_v1';
 
+// 基本土地の名前。カード情報が未取得でも土地として扱うために使う
+const BASIC_LAND_NAMES = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
+
+// 一度読んだキャッシュは覚えておく。カード1枚ごとに localStorage を読んで解釈し直すと、
+// デッキの読み込みが枚数ぶん遅くなるため。別のタブが書き換えたら dropCardCacheMemo で捨てる（main.js）
+let cardCacheMemo = null;
+// デッキの読み込み中など、まとめて書くあいだは書き込みを最後の1回にする
+let cardCacheBatchDepth = 0;
+let cardCacheDirty = false;
+
 function getCardCache() {
+    if (cardCacheMemo) return cardCacheMemo;
+    let parsed = null;
     try {
         const saved = localStorage.getItem(CARD_CACHE_KEY);
-        return saved ? JSON.parse(saved) : {};
+        parsed = saved ? JSON.parse(saved) : null;
     } catch (e) {
-        return {};
+        parsed = null;
     }
+    cardCacheMemo = parsed && typeof parsed === 'object' ? parsed : {};
+    return cardCacheMemo;
+}
+
+function writeCardCache() {
+    cardCacheDirty = false;
+    try {
+        localStorage.setItem(CARD_CACHE_KEY, JSON.stringify(cardCacheMemo || {}));
+    } catch (e) {}
 }
 
 function saveCardCache(cache) {
+    cardCacheMemo = cache;
+    if (cardCacheBatchDepth > 0) { cardCacheDirty = true; return; }
+    writeCardCache();
+}
+
+// fn の中で何度 saveCardCache を呼んでも、localStorage へ書くのは終わりの1回にする
+function withCardCacheBatch(fn) {
+    cardCacheBatchDepth++;
     try {
-        localStorage.setItem(CARD_CACHE_KEY, JSON.stringify(cache));
-    } catch (e) {}
+        return fn();
+    } finally {
+        cardCacheBatchDepth--;
+        if (cardCacheBatchDepth === 0 && cardCacheDirty) writeCardCache();
+    }
+}
+
+function dropCardCacheMemo() {
+    cardCacheMemo = null;
 }
 
 async function clearCardCache() {
     const ok = await uiConfirm('カードキャッシュの消去', '保存されているカードデータのキャッシュを消去します。\n（デッキごとに設定した画像・タグは残ります）', '消去する', true);
     if (!ok) return;
     localStorage.removeItem(CARD_CACHE_KEY);
+    dropCardCacheMemo();
     showToast("カードデータのキャッシュをクリアしました！");
     loadDeckData({ silent: true });
 }

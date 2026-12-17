@@ -3,7 +3,6 @@
 
 function fetchCardData(cardName) {
     const cleanName = sanitizeSearchKeyword(cardName) || String(cardName || '').trim();
-    const basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
     
     let cache = getCardCache();
     if (cache[cardName]) {
@@ -14,7 +13,7 @@ function fetchCardData(cardName) {
     }
 
     const imageUrl = '';
-    const isLand = basicLands.includes(cleanName) || cleanName.toLowerCase().includes('land') || cleanName.toLowerCase().includes('lands');
+    const isLand = BASIC_LAND_NAMES.includes(cleanName) || cleanName.toLowerCase().includes('land') || cleanName.toLowerCase().includes('lands');
 
     const cardObj = {
         uid: 'card_' + Math.random().toString(36).substr(2, 9),
@@ -29,7 +28,8 @@ function fetchCardData(cardName) {
     };
 
     const safeObj = createSafeCardObject(cardObj, cardName);
-    cache[cardName] = safeObj;
+    // キャッシュには写しを入れる（返したカードはデッキごとのタグなどで書き換えるので、キャッシュに混ざらないように）
+    cache[cardName] = createSafeCardObject(safeObj, cardName);
     saveCardCache(cache);
 
     return safeObj;

@@ -54,89 +54,12 @@ function executeSwap(targetMainName) {
     const candidateInput = document.getElementById('candidateInput');
     if (!deckInput || !candidateInput) return;
 
-    let mainLines = deckInput.value.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    let candLines = candidateInput.value.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    // メインから外したカードを候補枠へ、候補枠のカードをメインへ、1枚ずつ動かす（1行目は統率者なので対象にしない）
+    let mainText = changeDeckListCount(deckInput.value, targetMainName, -1, true).text;
+    let candText = changeDeckListCount(candidateInput.value, candidateName, -1, false).text;
+    deckInput.value = changeDeckListCount(mainText, candidateName, 1, true).text;
+    candidateInput.value = changeDeckListCount(candText, targetMainName, 1, false).text;
 
-    let foundMainLineIdx = -1;
-    for (let i = 1; i < mainLines.length; i++) {
-        let m = mainLines[i].match(/^(\d+)\s+(.+)$/);
-        let name = m ? m[2].trim() : mainLines[i];
-        if (name.toLowerCase() === targetMainName.toLowerCase()) {
-            foundMainLineIdx = i;
-            break;
-        }
-    }
-
-    if (foundMainLineIdx !== -1) {
-        let lineStr = mainLines[foundMainLineIdx];
-        let m = lineStr.match(/^(\d+)\s+(.+)$/);
-        let count = m ? parseInt(m[1], 10) : 1;
-        if (count > 1) {
-            mainLines[foundMainLineIdx] = (count - 1) + ' ' + targetMainName;
-        } else {
-            mainLines.splice(foundMainLineIdx, 1);
-        }
-    }
-
-    let candIdx = -1;
-    for (let i = 0; i < candLines.length; i++) {
-        let m = candLines[i].match(/^(\d+)\s+(.+)$/);
-        let name = m ? m[2].trim() : candLines[i];
-        if (name.toLowerCase() === candidateName.toLowerCase()) {
-            candIdx = i;
-            break;
-        }
-    }
-
-    if (candIdx !== -1) {
-        let lineStr = candLines[candIdx];
-        let m = lineStr.match(/^(\d+)\s+(.+)$/);
-        let count = m ? parseInt(m[1], 10) : 1;
-        if (count > 1) {
-            candLines[candIdx] = (count - 1) + ' ' + candidateName;
-        } else {
-            candLines.splice(candIdx, 1);
-        }
-    }
-
-    let existingMainTargetIdx = -1;
-    for (let i = 1; i < mainLines.length; i++) {
-        let m = mainLines[i].match(/^(\d+)\s+(.+)$/);
-        let name = m ? m[2].trim() : mainLines[i];
-        if (name.toLowerCase() === candidateName.toLowerCase()) {
-            existingMainTargetIdx = i;
-            break;
-        }
-    }
-    if (existingMainTargetIdx !== -1) {
-        let m = mainLines[existingMainTargetIdx].match(/^(\d+)\s+(.+)$/);
-        let count = m ? parseInt(m[1], 10) : 1;
-        mainLines[existingMainTargetIdx] = (count + 1) + ' ' + candidateName;
-    } else {
-        mainLines.push('1 ' + candidateName);
-    }
-
-    let existingCandTargetIdx = -1;
-    for (let i = 0; i < candLines.length; i++) {
-        let m = candLines[i].match(/^(\d+)\s+(.+)$/);
-        let name = m ? m[2].trim() : candLines[i];
-        if (name.toLowerCase() === targetMainName.toLowerCase()) {
-            existingCandTargetIdx = i;
-            break;
-        }
-    }
-    if (existingCandTargetIdx !== -1) {
-        let m = candLines[existingCandTargetIdx].match(/^(\d+)\s+(.+)$/);
-        let count = m ? parseInt(m[1], 10) : 1;
-        candLines[existingCandTargetIdx] = (count + 1) + ' ' + targetMainName;
-    } else {
-        candLines.push('1 ' + targetMainName);
-    }
-
-    deckInput.value = mainLines.join('\n');
-    candidateInput.value = candLines.join('\n');
-
-    saveDecksToStorage();
     loadDeckData();
     showToast("「" + targetMainName + "」を外し、「" + candidateName + "」に入れ替えました！");
 }
@@ -168,7 +91,6 @@ function moveDeckCard(cardName, from, to) {
 function reloadDeckKeepingScroll() {
     const scrollArea = document.getElementById('previewScrollArea');
     const top = scrollArea ? scrollArea.scrollTop : 0;
-    saveDecksToStorage();
     loadDeckData({ silent: true });
     if (scrollArea) scrollArea.scrollTop = top;
 }
@@ -315,25 +237,19 @@ function loadDeckData(opts) {
     };
 
     try {
-        masterCommander = fetchCardData(commanderLine);
-        masterCommander.isCommander = true;
-        applyCustomToCard(masterCommander, masterCommander.name);
-
-        let tempDeck = [];
-        for (let name of expandedDeck) {
-            let safeCard = fetchCardData(name);
+        const loadCards = (names) => names.map(name => {
+            const safeCard = fetchCardData(name);
             applyCustomToCard(safeCard, name);
-            tempDeck.push(safeCard);
-        }
-        masterDeck = tempDeck.filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
-
-        let tempCandidate = [];
-        for (let name of expandedCandidate) {
-            let safeCard = fetchCardData(name);
-            applyCustomToCard(safeCard, name);
-            tempCandidate.push(safeCard);
-        }
-        candidateDeck = tempCandidate.filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
+            return safeCard;
+        });
+        // 初めて見るカード名はキャッシュに仮登録される。その書き込みは1回にまとめる
+        withCardCacheBatch(() => {
+            masterCommander = fetchCardData(commanderLine);
+            masterCommander.isCommander = true;
+            applyCustomToCard(masterCommander, masterCommander.name);
+            masterDeck = loadCards(expandedDeck);
+            candidateDeck = loadCards(expandedCandidate);
+        });
 
         currentFilterType = 'all';
         currentTagFilter = 'all';
@@ -620,8 +536,7 @@ function renderBuilderPreview() {
         if (stats[cmdType] !== undefined) stats[cmdType]++;
     }
     masterDeck.forEach(card => {
-        let safeC = createSafeCardObject(card);
-        let cType = classifyCardType(safeC.typeLine);
+        let cType = classifyCardType(card.typeLine);
         if (stats[cType] !== undefined) stats[cType]++;
     });
 
@@ -649,16 +564,14 @@ function renderBuilderPreview() {
     if (activeTagBadge) activeTagBadge.classList.add('active');
 
     let showCommander = null;
-    if (masterCommander && typeof masterCommander === 'object') {
-        let safeCmd = createSafeCardObject(masterCommander);
-        safeCmd.isCommander = true;
-        let passType = (currentFilterType === 'all') || (classifyCardType(safeCmd.typeLine) === currentFilterType);
-        let passTag = (currentTagFilter === 'all') || (Array.isArray(safeCmd.roles) && safeCmd.roles.includes(currentTagFilter));
-        if (passType && passTag) showCommander = safeCmd;
+    if (masterCommander) {
+        let passType = (currentFilterType === 'all') || (classifyCardType(masterCommander.typeLine) === currentFilterType);
+        let passTag = (currentTagFilter === 'all') || (Array.isArray(masterCommander.roles) && masterCommander.roles.includes(currentTagFilter));
+        if (passType && passTag) showCommander = masterCommander;
     }
 
     // 分析パネルは絞り込み中も常に表示する（統率者カードだけ絞り込みに従う）
-    if (masterCommander && typeof masterCommander === 'object') {
+    if (masterCommander) {
         const cmdSection = document.createElement('div');
         cmdSection.innerHTML = '<div class="preview-section-title"><span>' + (showCommander ? '👑 統率者' : '📊 デッキ分析') + '</span></div>' +
             '<div class="commander-row">' +
@@ -702,7 +615,7 @@ function renderBuilderPreview() {
     }
 
     const deckFilters = { type: currentFilterType, tag: currentTagFilter, name: currentNameFilter, cmc: currentCmcFilter, color: currentColorFilter };
-    let displayMainCards = sortDeckCards(filterDeckCards(masterDeck.map(c => createSafeCardObject(c)), deckFilters), currentSortMode);
+    let displayMainCards = sortDeckCards(filterDeckCards(masterDeck, deckFilters), currentSortMode);
     // 固有色外・同名の重複
     const ruleIssues = findDeckRuleIssues(masterCommander, masterDeck);
     const issueTextOf = (c) => [ruleIssues.offColor.includes(c.name) ? '固有色外' : '', ruleIssues.duplicates.includes(c.name) ? '同名が複数' : ''].filter(Boolean).join('・');
@@ -734,14 +647,11 @@ function renderBuilderPreview() {
             const col = document.createElement('div');
             col.className = 'deck-list-group';
             col.innerHTML = '<div class="deck-list-head"><span>' + escapeHtml(group.label) + '</span><b>' + group.cards.length + '</b></div>';
-            group.cards.forEach(card => col.appendChild(createDeckRowElement(createSafeCardObject(card), issueTextOf(card))));
+            group.cards.forEach(card => col.appendChild(createDeckRowElement(card, issueTextOf(card))));
             mainGrid.appendChild(col);
         });
     } else {
-        displayMainCards.forEach(card => {
-            let safeCard = createSafeCardObject(card);
-            mainGrid.appendChild(createCardWrapperElement(safeCard, false, issueTextOf(safeCard)));
-        });
+        displayMainCards.forEach(card => mainGrid.appendChild(createCardWrapperElement(card, false, issueTextOf(card))));
     }
 
     if (candidateDeck.length > 0) {
@@ -754,10 +664,7 @@ function renderBuilderPreview() {
         scrollArea.appendChild(candidateSection);
 
         const candGrid = candidateSection.querySelector('#candidatePreviewGrid');
-        candidateDeck.forEach(card => {
-            let safeCard = createSafeCardObject(card);
-            candGrid.appendChild(createCardWrapperElement(safeCard, true));
-        });
+        candidateDeck.forEach(card => candGrid.appendChild(createCardWrapperElement(card, true)));
     }
     scrollArea.scrollTop = prevScrollTop;
     // カードを並べ終えてから枚数を数える
