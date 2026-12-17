@@ -67,7 +67,8 @@ function saveDecksToStorage() {
                 oracleText: fetched ? (c.oracleText || '') : prev.oracleText,
                 cmc: hasData ? c.cmc : prev.cmc,
                 isLand: hasData ? c.isLand : prev.isLand,
-                producedMana: Array.isArray(c.producedMana) ? [...c.producedMana] : prev.producedMana
+                producedMana: Array.isArray(c.producedMana) ? [...c.producedMana] : prev.producedMana,
+                commanderLegality: c.commanderLegality || prev.commanderLegality || ''
             };
         };
 

@@ -145,3 +145,69 @@ test('出し入れ: リストの枚数を1枚ずつ増減し、統率者の行�
     assert.equal(changeDeckListCount(list, '思案', 1, true).text, list + '\n1 思案');
     assert.equal(changeDeckListCount('', '思案', 1, false).text, '1 思案');
 });
+
+test('決まりごとの確認: 禁止カードと使えないカードを見つける（統率者も調べ、未取得は数えない）', () => {
+    const { findDeckRuleIssues } = app('findDeckRuleIssues');
+    const commander = Object.assign(card('禁止の統率者', 'Legendary Creature', 3, '{U}'), { commanderLegality: 'banned' });
+    const list = [
+        Object.assign(card('使えるカード', 'Instant', 1, '{U}'), { commanderLegality: 'legal' }),
+        Object.assign(card('禁止カード', 'Artifact', 0, ''), { commanderLegality: 'banned' }),
+        Object.assign(card('銀枠のカード', 'Creature', 2, '{U}'), { commanderLegality: 'not_legal' }),
+        card('未取得のカード', 'Other', 0, '')
+    ];
+    const issues = findDeckRuleIssues(commander, list);
+    assert.equal(issues.banned.join(','), '禁止カード,禁止の統率者');
+    assert.equal(issues.notLegal.join(','), '銀枠のカード');
+    assert.equal(findDeckRuleIssues(null, [list[0], list[3]]).banned.length, 0);
+});
+
+test('統率者戦での扱い: Scryfall のデータから取り出し、カードに持たせる', () => {
+    const { commanderLegalityOf, createSafeCardObject } = app('commanderLegalityOf', 'createSafeCardObject');
+    assert.equal(commanderLegalityOf({ legalities: { commander: 'banned', modern: 'legal' } }), 'banned');
+    assert.equal(commanderLegalityOf({ legalities: {} }), '');
+    assert.equal(commanderLegalityOf(null), '');
+    assert.equal(createSafeCardObject({ name: 'A', commanderLegality: 'legal' }).commanderLegality, 'legal');
+    assert.equal(createSafeCardObject({ name: 'A' }).commanderLegality, '');
+});
+
+test('引ける確率: 超幾何分布で、何枚以上・何枚から何枚までの確率を出す', () => {
+    const { drawOdds, combinations } = app('drawOdds', 'combinations');
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + ' != ' + b);
+    assert.equal(combinations(5, 2), 10);
+    assert.equal(combinations(5, 6), 0);
+    // 10枚中3枚が当たり。2枚見て1枚以上: 1 - C(7,2)/C(10,2) = 1 - 21/45
+    near(drawOdds(10, 3, 2, 1), 1 - 21 / 45);
+    // ちょうど1枚: 3*7/45
+    near(drawOdds(10, 3, 2, 1, 1), 21 / 45);
+    near(drawOdds(10, 3, 2, 0), 1);
+    // 当たりが無ければ 0、全部見れば必ず引く
+    near(drawOdds(99, 0, 7, 1), 0);
+    near(drawOdds(99, 5, 99, 5), 1);
+    // 外れが見る枚数より少ないとき（必ず何枚かは当たる）
+    near(drawOdds(10, 8, 5, 3), 1);
+    near(drawOdds(0, 0, 7, 1), 0);
+    // 99枚中37枚の土地で、初手7枚に2〜4枚ある確率（各枚数の確率の和と一致する）
+    let sum = 0;
+    for (let i = 2; i <= 4; i++) sum += combinations(37, i) * combinations(62, 7 - i) / combinations(99, 7);
+    near(drawOdds(99, 37, 7, 2, 4), sum);
+    assert.ok(sum > 0.7 && sum < 0.8);
+});
+
+test('引ける確率: 枠ごとの枚数と、初手・ターンごとの確率を表にする', () => {
+    const { buildDrawOddsTable, drawOdds, DRAW_ODDS_TURNS } = app('buildDrawOddsTable', 'drawOdds', 'DRAW_ODDS_TURNS');
+    const deck = [];
+    for (let i = 0; i < 99; i++) deck.push({ name: 'c' + i, roles: i < 36 ? ['land'] : (i < 46 ? ['ramp', 'draw'] : ['synergy']) });
+    const rows = buildDrawOddsTable(deck, 1);
+    const ramp = rows.find(r => r.key === 'ramp');
+    assert.equal(rows.find(r => r.key === 'land').count, 36);
+    assert.equal(ramp.count, 10);
+    assert.equal(rows.find(r => r.key === 'draw').count, 10);
+    assert.equal(ramp.odds.length, DRAW_ODDS_TURNS.length);
+    // 初手は7枚、2ターン目までは 7 + 2 枚を見る
+    assert.equal(ramp.odds[0], drawOdds(99, 10, 7, 1));
+    assert.equal(ramp.odds[1], drawOdds(99, 10, 9, 1));
+    // ターンが進むほど確率は上がり、「2枚以上」は「1枚以上」より低い
+    for (let i = 1; i < ramp.odds.length; i++) assert.ok(ramp.odds[i] > ramp.odds[i - 1]);
+    assert.ok(buildDrawOddsTable(deck, 2).find(r => r.key === 'ramp').odds[0] < ramp.odds[0]);
+    assert.equal(buildDrawOddsTable([], 1)[0].odds[0], 0);
+});

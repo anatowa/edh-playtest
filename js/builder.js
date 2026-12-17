@@ -225,6 +225,7 @@ function loadDeckData(opts) {
             if (complete && !Array.isArray(cardObj.producedMana) && Array.isArray(custom.producedMana)) {
                 cardObj.producedMana = [...custom.producedMana];
             }
+            if (!cardObj.commanderLegality && custom.commanderLegality) cardObj.commanderLegality = custom.commanderLegality;
         }
         // 枠タグが旧ルールの自動推定のままなら、現在のルールで推定し直す（手で変更したタグは残す）。
         // デッキごとに一度だけ行う。毎回行うと、手で旧ルールと同じ内容に戻したタグまで書き換えてしまう
@@ -570,12 +571,39 @@ function renderBuilderPreview() {
         if (passType && passTag) showCommander = masterCommander;
     }
 
+    const deckFilters = { type: currentFilterType, tag: currentTagFilter, name: currentNameFilter, cmc: currentCmcFilter, color: currentColorFilter };
+    let displayMainCards = sortDeckCards(filterDeckCards(masterDeck, deckFilters), currentSortMode);
+    // 固有色外・同名の重複
+    const ruleIssues = findDeckRuleIssues(masterCommander, masterDeck);
+    const issueTextOf = (c) => [
+        ruleIssues.banned.includes(c.name) ? '禁止カード' : '',
+        ruleIssues.notLegal.includes(c.name) ? '使用不可' : '',
+        ruleIssues.offColor.includes(c.name) ? '固有色外' : '',
+        ruleIssues.duplicates.includes(c.name) ? '同名が複数' : ''
+    ].filter(Boolean).join('・');
+    const issueCount = masterDeck.concat(masterCommander ? [masterCommander] : []).filter(c => issueTextOf(c)).length;
+    if (issueCount === 0) currentIssueFilter = false;
+    if (currentIssueFilter) displayMainCards = displayMainCards.filter(c => issueTextOf(c));
+    const warnEl = document.getElementById('deckRuleWarn');
+    if (warnEl) {
+        warnEl.hidden = issueCount === 0;
+        warnEl.classList.toggle('active', currentIssueFilter);
+        warnEl.innerText = '⚠ ' + [
+            ruleIssues.banned.length ? '禁止カード ' + ruleIssues.banned.length + '種' : '',
+            ruleIssues.notLegal.length ? '使用不可 ' + ruleIssues.notLegal.length + '種' : '',
+            ruleIssues.offColor.length ? '固有色外 ' + ruleIssues.offColor.length + '種' : '',
+            ruleIssues.duplicates.length ? '同名が複数 ' + ruleIssues.duplicates.length + '種' : ''
+        ].filter(Boolean).join(' ／ ');
+    }
+
+
     // 分析パネルは絞り込み中も常に表示する（統率者カードだけ絞り込みに従う）
     if (masterCommander) {
         const cmdSection = document.createElement('div');
         cmdSection.innerHTML = '<div class="preview-section-title"><span>' + (showCommander ? '👑 統率者' : '📊 デッキ分析') + '</span></div>' +
             '<div class="commander-row">' +
             '<div id="commanderPreviewGrid"></div>' +
+            // 左の列は「何が何枚あり、どれくらい引けるか」、右の列は「マナが足りるか」でまとめる
             '<div class="analysis-col">' +
             '<div id="archetypeCheckerPanel" class="analysis-panel">' +
             '<div class="analysis-title">' +
@@ -584,10 +612,18 @@ function renderBuilderPreview() {
             '</div>' +
             '<div id="archetypeGrid" class="analysis-grid"></div>' +
             '</div>' +
+            '<div id="drawOddsPanel" class="analysis-panel">' +
+            '<div class="analysis-title"><span title="山札から、初手7枚と毎ターンの1枚で引ける確率です。マリガンや追加のドローは含めません">🎯 引ける確率</span>' +
+            '<select id="drawOddsAtLeast" class="odds-select" onchange="setDrawOddsAtLeast(this.value)" title="何枚以上引けている確率を出すか">' +
+            '<option value="1">1枚以上</option><option value="2">2枚以上</option><option value="3">3枚以上</option></select></div>' +
+            '<div id="drawOddsTable" class="odds-table"></div>' +
+            '<div id="drawOddsNote" class="odds-note"></div>' +
+            '</div>' +
+            '</div>' +
+            '<div class="analysis-col mana">' +
             '<div id="manabaseCheckerPanel" class="analysis-panel">' +
             '<div class="analysis-title"><span>🧪 マナベース適合チェッカー</span></div>' +
             '<div id="manabaseGrid" class="analysis-grid"></div>' +
-            '</div>' +
             '</div>' +
             '<div class="curve-col">' +
             '<div id="manaCurvePanel" class="analysis-panel curve">' +
@@ -602,31 +638,18 @@ function renderBuilderPreview() {
             '<div id="manaSimNote"></div>' +
             '</div>' +
             '</div>' +
+            '</div>' +
             '</div>';
         scrollArea.appendChild(cmdSection);
         const cmdGrid = cmdSection.querySelector('#commanderPreviewGrid');
-        if (showCommander) cmdGrid.appendChild(createCardWrapperElement(showCommander));
+        if (showCommander) cmdGrid.appendChild(createCardWrapperElement(showCommander, false, issueTextOf(showCommander)));
         else cmdGrid.style.display = 'none';
         
         renderArchetypeChecker();
         renderManabaseChecker(masterDeck);
+        renderDrawOdds();
         renderManaCurve(manaCurve);
         renderManaSimChart();
-    }
-
-    const deckFilters = { type: currentFilterType, tag: currentTagFilter, name: currentNameFilter, cmc: currentCmcFilter, color: currentColorFilter };
-    let displayMainCards = sortDeckCards(filterDeckCards(masterDeck, deckFilters), currentSortMode);
-    // 固有色外・同名の重複
-    const ruleIssues = findDeckRuleIssues(masterCommander, masterDeck);
-    const issueTextOf = (c) => [ruleIssues.offColor.includes(c.name) ? '固有色外' : '', ruleIssues.duplicates.includes(c.name) ? '同名が複数' : ''].filter(Boolean).join('・');
-    const issueCount = masterDeck.filter(c => issueTextOf(c)).length;
-    if (issueCount === 0) currentIssueFilter = false;
-    if (currentIssueFilter) displayMainCards = displayMainCards.filter(c => issueTextOf(c));
-    const warnEl = document.getElementById('deckRuleWarn');
-    if (warnEl) {
-        warnEl.hidden = issueCount === 0;
-        warnEl.classList.toggle('active', currentIssueFilter);
-        warnEl.innerText = '⚠ ' + [ruleIssues.offColor.length ? '固有色外 ' + ruleIssues.offColor.length + '種' : '', ruleIssues.duplicates.length ? '同名が複数 ' + ruleIssues.duplicates.length + '種' : ''].filter(Boolean).join(' ／ ');
     }
 
     const mainSection = document.createElement('div');

@@ -124,6 +124,8 @@ function createSafeCardObject(rawCard, defaultName = "不明なカード") {
         tapped: !!rawCard.tapped,
         // Scryfall の「出せるマナの色」。null は未取得
         producedMana: Array.isArray(rawCard.producedMana) ? [...rawCard.producedMana] : null,
+        // Scryfall の統率者戦での扱い（'legal' / 'banned' / 'not_legal' など）。空文字は未取得
+        commanderLegality: typeof rawCard.commanderLegality === 'string' ? rawCard.commanderLegality : '',
         roles: null,
         manaSources: []
     };
@@ -355,12 +357,25 @@ function cardColorIdentity(card) {
     return ['W', 'U', 'B', 'R', 'G'].filter(c => found.includes(c));
 }
 
+// Scryfall のカードデータから、統率者戦での扱いを取り出す（無ければ空文字）
+function commanderLegalityOf(cardData) {
+    const value = cardData && cardData.legalities && cardData.legalities.commander;
+    return typeof value === 'string' ? value : '';
+}
+
 // 統率者戦の決まりごとに合わないカードを探す。
-// offColor: 統率者の固有色から外れているカード名、duplicates: 2枚以上入っているカード名（基本土地と「何枚でも入れられる」カードは除く）
+// offColor: 統率者の固有色から外れているカード名、duplicates: 2枚以上入っているカード名（基本土地と「何枚でも入れられる」カードは除く）、
+// banned: 禁止カードの名前、notLegal: 統率者戦では使えないカードの名前（統率者も調べる。扱いが未取得のカードは数えない）
 function findDeckRuleIssues(commander, deck) {
     const offColor = [];
     const duplicates = [];
+    const banned = [];
+    const notLegal = [];
     const cards = deck || [];
+    cards.concat(commander ? [commander] : []).forEach(c => {
+        const list = c.commanderLegality === 'banned' ? banned : (c.commanderLegality === 'not_legal' ? notLegal : null);
+        if (list && !list.includes(c.name)) list.push(c.name);
+    });
     if (commander && hasCardData(commander)) {
         const allowed = cardColorIdentity(commander);
         cards.forEach(c => {
@@ -375,7 +390,7 @@ function findDeckRuleIssues(commander, deck) {
         const anyNumber = /\bbasic\b/i.test(c.typeLine || '') || /a deck can have/i.test(c.oracleText || '');
         if (!anyNumber) duplicates.push(c.name);
     });
-    return { offColor, duplicates };
+    return { offColor, duplicates, banned, notLegal };
 }
 
 // 保存してあるデッキ1つ分の見出し（統率者名、枚数、固有色、統率者の画像）を、リストと保存済みのカード情報から作る。
@@ -422,6 +437,38 @@ function changeDeckListCount(text, cardName, delta, skipFirst) {
         lines.push('1 ' + cardName);
     }
     return { text: lines.join('\n'), changed: true };
+}
+
+// 組み合わせの数 nCr（小数で返す。山札の枚数くらいなら誤差は問題にならない）
+function combinations(n, r) {
+    if (r < 0 || r > n) return 0;
+    const k = Math.min(r, n - r);
+    let result = 1;
+    for (let i = 1; i <= k; i++) result = result * (n - k + i) / i;
+    return result;
+}
+
+// deckSize 枚の山札に当たりが hits 枚あるとき、上から seen 枚を見て当たりが min 枚以上（max があれば max 枚以下）ある確率
+function drawOdds(deckSize, hits, seen, min, max) {
+    const n = Math.max(0, Math.min(seen, deckSize));
+    const k = Math.max(0, Math.min(hits, deckSize));
+    const total = combinations(deckSize, n);
+    if (!total) return 0;
+    const top = Math.min(k, n, typeof max === 'number' ? max : n);
+    let sum = 0;
+    for (let i = Math.max(0, min); i <= top; i++) sum += combinations(k, i) * combinations(deckSize - k, n - i);
+    return Math.min(1, sum / total);
+}
+
+// 枠（役割タグ）ごとに、初手とターンごとの「atLeast 枚以上引けている確率」を出す。
+// turns の 0 は初手7枚。統率者戦は先攻も1ターン目に引くので、T ターン目までに見るのは 7 + T 枚
+const DRAW_ODDS_TURNS = [0, 2, 3, 4, 6, 8];
+function buildDrawOddsTable(deck, atLeast) {
+    const cards = deck || [];
+    return Object.keys(archetypeConfig).map(key => {
+        const count = cards.filter(c => Array.isArray(c.roles) && c.roles.includes(key)).length;
+        return { key: key, count: count, odds: DRAW_ODDS_TURNS.map(t => drawOdds(cards.length, count, 7 + t, atLeast)) };
+    });
 }
 
 // マナカーブの区分（0〜5 と 6以上）

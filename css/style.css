@@ -512,10 +512,13 @@ body.shared-view .builder-sidebar { display: none; }
     justify-items: center;
 }
 
-.commander-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
-.commander-row #commanderPreviewGrid { flex-shrink: 0; }
+.commander-row { display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap; }
+.commander-row #commanderPreviewGrid { flex-shrink: 0; align-self: flex-start; }
 .commander-row #commanderPreviewGrid .card-wrapper { border-color: rgba(226, 184, 77, 0.55); box-shadow: 0 0 0 1px rgba(226, 184, 77, 0.15); }
-.analysis-col { display: flex; flex-direction: column; gap: 10px; flex: 2 1 320px; min-width: 280px; }
+/* 左の列は枠の枚数と引ける確率、右の列はマナ（色・カーブ・ターン別）。幅が足りないときは右の列が下に回る */
+.analysis-col { display: flex; flex-direction: column; gap: 10px; flex: 4 1 380px; min-width: 280px; }
+.analysis-col.mana { flex: 5 1 460px; }
+.analysis-col > .analysis-panel:last-child { flex: 1 0 auto; }
 .analysis-panel {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -526,8 +529,8 @@ body.shared-view .builder-sidebar { display: none; }
     flex-direction: column;
     gap: 8px;
 }
-/* グラフ2つは横に並べ、左の各チェッカーと高さをそろえる。幅が足りないときは下の段に回る */
-.curve-col { display: flex; gap: 10px; flex: 1 1 600px; max-width: 760px; min-width: 0; align-self: stretch; }
+/* グラフ2つは横に並べ、左の列と下端をそろえる */
+.curve-col { display: flex; gap: 10px; flex: 1 0 auto; min-width: 0; }
 .analysis-panel.curve { box-sizing: border-box; min-width: 0; }
 #manaCurvePanel { flex: 2 1 0; }
 #manaSimPanel { flex: 3 1 0; }
@@ -568,6 +571,22 @@ body.shared-view .builder-sidebar { display: none; }
 .analysis-title { font-weight: 700; color: #fff; display: flex; justify-content: space-between; font-size: 12px; }
 .analysis-title span:last-child:not(:first-child) { color: var(--muted); font-weight: 400; font-size: 11px; }
 .analysis-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 6px; }
+
+/* 引ける確率の表。左に枠の名前、右に初手とターンごとの確率を並べる */
+.odds-table { display: grid; grid-template-columns: minmax(96px, 1.7fr) repeat(6, minmax(34px, 1fr)); gap: 3px 4px; align-items: center; }
+.odds-head { color: var(--muted); font-size: 10.5px; text-align: right; }
+.odds-head.label { text-align: left; }
+.odds-label { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); border-radius: 4px; padding: 1px 3px; margin-left: -3px; }
+.odds-label:hover { background: var(--surface-2); }
+.odds-label.active { background: var(--accent-soft); color: #fff; }
+.odds-label span { color: #fff; font-weight: 700; }
+.odds-cell { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.odds-cell.high { color: var(--success); font-weight: 700; }
+.odds-cell.low { color: var(--muted); }
+.odds-note { font-size: 11px; color: var(--text-dim); }
+.odds-note b { color: #fff; }
+.odds-note span { color: var(--muted); font-size: 10.5px; }
+.odds-select { flex: none; width: auto; height: 22px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 5px; font-size: 11px; padding: 1px 4px; }
 
 .archetype-item, .manabase-item {
     background: var(--surface-2);

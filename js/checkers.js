@@ -1,5 +1,5 @@
 // デッキの診断表示。
-// マナベース、アーキタイプ別の役割枚数、マナカーブ。
+// マナベース、アーキタイプ別の役割枚数、引ける確率、マナカーブ。
 
 function renderManabaseChecker(allCards) {
     const panel = document.getElementById('manabaseCheckerPanel');
@@ -133,6 +133,46 @@ function renderArchetypeChecker() {
         grid.appendChild(item);
     }
     panel.style.display = 'flex';
+}
+
+// 「引ける確率」で、何枚以上引けている確率を出すか
+let drawOddsAtLeast = 1;
+
+function setDrawOddsAtLeast(value) {
+    drawOddsAtLeast = Math.max(1, Math.min(3, parseInt(value, 10) || 1));
+    renderDrawOdds();
+}
+
+// 枠ごとに、初手とターンごとの引ける確率を表にする。統率者は山札に無いので数えない
+function renderDrawOdds() {
+    const panel = document.getElementById('drawOddsPanel');
+    const table = document.getElementById('drawOddsTable');
+    if (!panel || !table) return;
+    const deck = masterDeck || [];
+    if (deck.length === 0) { panel.style.display = 'none'; return; }
+    panel.style.display = 'flex';
+    const select = document.getElementById('drawOddsAtLeast');
+    if (select) select.value = String(drawOddsAtLeast);
+
+    const percent = (p) => (p >= 0.995 && p < 1 ? '99' : Math.round(p * 100)) + '%';
+    let html = '<div class="odds-head label">枠（枚数）</div>' +
+        DRAW_ODDS_TURNS.map(t => '<div class="odds-head">' + (t === 0 ? '初手' : t + 'T') + '</div>').join('');
+    buildDrawOddsTable(deck, drawOddsAtLeast).forEach(row => {
+        const label = archetypeConfig[row.key].label;
+        html += '<div class="odds-label' + (currentTagFilter === row.key ? ' active' : '') + '" onclick="filterByTag(\'' + row.key + '\')" title="' + label + ' ' + row.count + '枚。クリックでこの枠のカードだけ表示">' +
+            roleMeta[row.key].icon + ' ' + label + ' <span>' + row.count + '</span></div>' +
+            row.odds.map((p, i) => '<div class="odds-cell' + (p >= 0.8 ? ' high' : (p < 0.5 ? ' low' : '')) + '" title="' +
+                (DRAW_ODDS_TURNS[i] === 0 ? '初手7枚' : DRAW_ODDS_TURNS[i] + 'ターン目まで（' + (7 + DRAW_ODDS_TURNS[i]) + '枚）') + 'に' + label + 'が' + drawOddsAtLeast + '枚以上ある確率">' + percent(p) + '</div>').join('');
+    });
+    table.innerHTML = html;
+
+    // 初手の土地は、少なすぎても多すぎても困るので、ちょうどよい枚数に収まる確率を出す
+    const note = document.getElementById('drawOddsNote');
+    if (note) {
+        const lands = deck.filter(c => Array.isArray(c.roles) && c.roles.includes('land')).length;
+        note.innerHTML = '初手7枚に土地が 2〜4枚: <b>' + percent(drawOdds(deck.length, lands, 7, 2, 4)) + '</b>' +
+            '　<span>山札 ' + deck.length + '枚 ／ T はそのターンまで（毎ターン1枚引く）</span>';
+    }
 }
 
 function renderManaCurve(curve) {

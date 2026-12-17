@@ -194,7 +194,8 @@ function addCardToTextArea(cardName, targetType, cardDataObj = null) {
             manaCost: manaCost,
             cmc: cmc,
             isLand: isLand,
-            producedMana: Array.isArray(cardDataObj.produced_mana) ? cardDataObj.produced_mana : []
+            producedMana: Array.isArray(cardDataObj.produced_mana) ? cardDataObj.produced_mana : [],
+            commanderLegality: commanderLegalityOf(cardDataObj)
         };
 
         cache[cardName] = createSafeCardObject(cardObj, cardName);
