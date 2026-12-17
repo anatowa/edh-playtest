@@ -138,12 +138,20 @@ function renderArchetypeChecker() {
 // 「引ける確率」で、何枚以上引けている確率を出すか
 let drawOddsAtLeast = 1;
 
+// 「引ける確率」の行の分け方。'role' は枠ごと、'type' はカードの種別ごと
+let drawOddsBy = 'role';
+
+function setDrawOddsBy(value) {
+    drawOddsBy = value === 'type' ? 'type' : 'role';
+    renderDrawOdds();
+}
+
 function setDrawOddsAtLeast(value) {
     drawOddsAtLeast = Math.max(1, Math.min(3, parseInt(value, 10) || 1));
     renderDrawOdds();
 }
 
-// 枠ごとに、初手とターンごとの引ける確率を表にする。統率者は山札に無いので数えない
+// 枠ごと（または種別ごと）に、初手とターンごとの引ける確率を表にする。統率者は山札に無いので数えない
 function renderDrawOdds() {
     const panel = document.getElementById('drawOddsPanel');
     const table = document.getElementById('drawOddsTable');
@@ -153,14 +161,18 @@ function renderDrawOdds() {
     panel.style.display = 'flex';
     const select = document.getElementById('drawOddsAtLeast');
     if (select) select.value = String(drawOddsAtLeast);
+    panel.querySelectorAll('.odds-by-btn').forEach(btn => { btn.classList.toggle('active', btn.dataset.by === drawOddsBy); });
+    const byType = drawOddsBy === 'type';
 
     const percent = (p) => (p >= 0.995 && p < 1 ? '99' : Math.round(p * 100)) + '%';
-    let html = '<div class="odds-head label">枠（枚数）</div>' +
+    let html = '<div class="odds-head label">' + (byType ? '種別' : '枠') + '（枚数）</div>' +
         DRAW_ODDS_TURNS.map(t => '<div class="odds-head">' + (t === 0 ? '初手' : t + 'T') + '</div>').join('');
-    buildDrawOddsTable(deck, drawOddsAtLeast).forEach(row => {
-        const label = archetypeConfig[row.key].label;
-        html += '<div class="odds-label' + (currentTagFilter === row.key ? ' active' : '') + '" onclick="filterByTag(\'' + row.key + '\')" title="' + label + ' ' + row.count + '枚。クリックでこの枠のカードだけ表示">' +
-            roleMeta[row.key].icon + ' ' + label + ' <span>' + row.count + '</span></div>' +
+    buildDrawOddsTable(deck, drawOddsAtLeast, drawOddsBy).forEach(row => {
+        const label = byType ? DECK_GROUP_TYPE_LABELS[row.key] : archetypeConfig[row.key].label;
+        const active = byType ? currentFilterType === row.key : currentTagFilter === row.key;
+        const average = (7 * row.count / deck.length).toFixed(2);
+        html += '<div class="odds-label' + (active ? ' active' : '') + '" onclick="' + (byType ? 'filterCardType' : 'filterByTag') + '(\'' + row.key + '\')" title="' + label + ' ' + row.count + '枚（初手7枚に平均 ' + average + '枚）。クリックでこの' + (byType ? '種別' : '枠') + 'のカードだけ表示">' +
+            '<em>' + (byType ? '' : roleMeta[row.key].icon + ' ') + label + '</em><span>' + row.count + '</span></div>' +
             row.odds.map((p, i) => '<div class="odds-cell' + (p >= 0.8 ? ' high' : (p < 0.5 ? ' low' : '')) + '" title="' +
                 (DRAW_ODDS_TURNS[i] === 0 ? '初手7枚' : DRAW_ODDS_TURNS[i] + 'ターン目まで（' + (7 + DRAW_ODDS_TURNS[i]) + '枚）') + 'に' + label + 'が' + drawOddsAtLeast + '枚以上ある確率">' + percent(p) + '</div>').join('');
     });

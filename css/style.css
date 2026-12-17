@@ -555,13 +555,16 @@ body.shared-view .builder-sidebar { display: none; }
 .analysis-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 6px; }
 
 /* 引ける確率の表。左に枠の名前、右に初手とターンごとの確率を並べる */
-.odds-table { display: grid; grid-template-columns: minmax(96px, 1.7fr) repeat(6, minmax(34px, 1fr)); gap: 3px 4px; align-items: center; }
+/* 行の高さを決めておく（枠ごと・種別ごとを切り替えても、表の高さが変わらないように） */
+.odds-table { display: grid; grid-auto-rows: 19px; grid-template-columns: minmax(96px, 1.7fr) repeat(6, minmax(34px, 1fr)); gap: 3px 4px; align-items: center; }
 .odds-head { color: var(--muted); font-size: 10.5px; text-align: right; }
 .odds-head.label { text-align: left; }
-.odds-label { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); border-radius: 4px; padding: 1px 3px; margin-left: -3px; }
+/* 名前が長いときは名前だけを省略し、枚数は必ず見せる */
+.odds-label { display: flex; gap: 4px; min-width: 0; cursor: pointer; white-space: nowrap; color: var(--text-dim); border-radius: 4px; padding: 1px 3px; margin-left: -3px; }
+.odds-label em { font-style: normal; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .odds-label:hover { background: var(--surface-2); }
 .odds-label.active { background: var(--accent-soft); color: #fff; }
-.odds-label span { color: #fff; font-weight: 700; }
+.odds-label span { flex: none; color: #fff; font-weight: 700; }
 .odds-cell { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
 .odds-cell.high { color: var(--success); font-weight: 700; }
 .odds-cell.low { color: var(--muted); }
@@ -574,6 +577,12 @@ body.shared-view .builder-sidebar { display: none; }
 .odds-dist-col .l { color: var(--muted); font-size: 10px; }
 .odds-dist-col .v { color: var(--text-dim); font-size: 11px; }
 .odds-dist-col.good .v { color: var(--success); font-weight: 700; }
+.odds-controls { display: flex; gap: 5px; align-items: center; }
+.odds-by-group { display: inline-flex; flex: none; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+.odds-by-btn { height: 20px; padding: 0 8px; font-family: inherit; font-size: 11px; font-weight: 600; color: var(--text-dim); background: var(--surface-2); border: none; cursor: pointer; white-space: nowrap; }
+.odds-by-btn + .odds-by-btn { border-left: 1px solid var(--border); }
+.odds-by-btn:hover { color: #fff; }
+.odds-by-btn.active { background: var(--accent); color: #fff; }
 .odds-select { flex: none; width: auto; height: 22px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 5px; font-size: 11px; padding: 1px 4px; }
 
 .archetype-item, .manabase-item {
@@ -2084,6 +2093,12 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .deck-tools-row .secondary-btn { padding: 5px 10px; font-size: 12px; }
 #deckSortSelect { flex: none; width: auto; padding: 5px 8px; font-family: inherit; font-size: 12.5px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
 .preview-section-title small a { color: var(--accent-strong, #8fb0ff); }
+/* 絞り込みの解除。絞り込み中だけ出るので、ほかのボタンに埋もれないよう色を付ける */
+.filter-clear-btn { flex: none; padding: 5px 12px; font-family: inherit; font-size: 12.5px; font-weight: 700; color: #1a1405; background: var(--warn); border: 1px solid var(--warn); border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.filter-clear-btn:hover { filter: brightness(1.12); }
+.filter-clear-btn[hidden] { display: none; }
+.preview-section-title .filter-clear-btn { padding: 3px 11px; font-size: 12px; }
+.preview-section-title.filtered { justify-content: flex-start; align-items: center; flex-wrap: wrap; }
 
 /* 統率者戦の決まりごとに合わないカード（固有色外・同名の重複）の知らせ */
 .deck-rule-warn { padding: 5px 12px; font-family: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap; color: #ffb4a8; background: rgba(229, 83, 61, 0.14); border: 1px solid rgba(229, 83, 61, 0.7); border-radius: 999px; cursor: pointer; }

@@ -132,8 +132,8 @@
                         <button class="color-filter-btn" data-color="C" onclick="filterByColor('C')" title="色マナを含まないカード（土地を除く）"><i class="ms ms-c ms-cost"></i></button>
                     </span>
                     <span class="stat-badge active" id="deckCmcChip" hidden onclick="filterByCmc(currentCmcFilter)" title="マナカーブの棒で絞り込み中。クリックで解除"></span>
+                    <button class="filter-clear-btn" id="deckFilterClearBtn" hidden onclick="clearDeckFilters()" title="枠・種別・カード名・色・マナ総量などの絞り込みをすべて解除して、全部のカードを表示します">✕ 絞り込みを解除</button>
                     <span class="deck-tools-spacer"></span>
-                    <button class="secondary-btn" id="deckFilterClearBtn" hidden onclick="clearDeckFilters()">✕ 絞り込みを解除</button>
                     <span class="view-mode-group" title="メインデッキの見せ方">
                         <button class="view-mode-btn active" data-mode="grid" onclick="setDeckViewMode('grid')" title="カード画像を並べる">▦ 画像</button>
                         <button class="view-mode-btn" data-mode="list" onclick="setDeckViewMode('list')" title="名前とマナ・コストだけを並べて、デッキ全体を一度に見る">☰ リスト</button>

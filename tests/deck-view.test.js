@@ -221,3 +221,15 @@ test('引ける確率: 初手の土地の枚数ごとの確率は、合計が1�
     // 7枚より少ないデッキは、全部引いた枚数で決まる
     assert.equal(buildHitDistribution(3, 2, 7).join(','), '0,0,1,0');
 });
+
+test('引ける確率: 種別ごとに分けると、第1面のタイプで数え、行数は枠ごとと同じ7行にする', () => {
+    const { buildDrawOddsTable, drawOdds } = app('buildDrawOddsTable', 'drawOdds');
+    const deck = [];
+    for (let i = 0; i < 99; i++) deck.push({ name: 'c' + i, roles: [], typeLine: i < 33 ? 'Land' : (i < 45 ? 'Artifact Creature — Golem' : (i < 46 ? 'Sorcery // Land' : 'Instant')) });
+    const rows = buildDrawOddsTable(deck, 1, 'type');
+    // 0枚の種別も出す（「その他」だけは、あるときに出す）
+    assert.equal(rows.map(r => r.key + r.count).join(','), 'land33,creature12,instant53,sorcery1,artifact0,enchantment0,planeswalker0');
+    assert.equal(rows.length, buildDrawOddsTable(deck, 1).length);
+    assert.equal(buildDrawOddsTable(deck.concat([{ name: 'x', roles: [], typeLine: 'Other' }]), 1, 'type').length, 8);
+    assert.equal(rows[1].odds[0], drawOdds(99, 12, 7, 1));
+});

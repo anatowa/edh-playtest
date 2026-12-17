@@ -614,8 +614,11 @@ function renderBuilderPreview() {
             '</div>' +
             '<div id="drawOddsPanel" class="analysis-panel">' +
             '<div class="analysis-title"><span title="山札から、初手7枚と毎ターンの1枚で引ける確率です。マリガンや追加のドローは含めません">🎯 引ける確率</span>' +
+            '<span class="odds-controls"><span class="odds-by-group" title="行の分け方">' +
+            '<button type="button" class="odds-by-btn" data-by="role" onclick="setDrawOddsBy(\'role\')" title="役割の枠（土地・マナ加速・ドローなど）で分ける">枠ごと</button>' +
+            '<button type="button" class="odds-by-btn" data-by="type" onclick="setDrawOddsBy(\'type\')" title="カードの種別（クリーチャー・インスタントなど）で分ける">種別ごと</button></span>' +
             '<select id="drawOddsAtLeast" class="odds-select" onchange="setDrawOddsAtLeast(this.value)" title="何枚以上引けている確率を出すか">' +
-            '<option value="1">1枚以上</option><option value="2">2枚以上</option><option value="3">3枚以上</option></select></div>' +
+            '<option value="1">1枚以上</option><option value="2">2枚以上</option><option value="3">3枚以上</option></select></span></div>' +
             '<div id="drawOddsTable" class="odds-table"></div>' +
             '<div id="drawOddsNote" class="odds-note"></div>' +
             '</div>' +
@@ -655,8 +658,9 @@ function renderBuilderPreview() {
     const mainSection = document.createElement('div');
     const isFiltered = isDeckFiltered();
     updateDeckToolsRow();
-    mainSection.innerHTML = '<div class="preview-section-title"><span>メインデッキ (' + displayMainCards.length + '枚)</span>' +
-        (isFiltered ? '<small>絞り込み中（' + displayMainCards.length + ' / ' + masterDeck.length + '枚）― <a href="#" onclick="clearDeckFilters(); return false;">すべて解除</a></small>' : '') + '</div>' +
+    mainSection.innerHTML = '<div class="preview-section-title' + (isFiltered ? ' filtered' : '') + '"><span>メインデッキ (' + displayMainCards.length + '枚)</span>' +
+        (isFiltered ? '<small>絞り込み中（' + displayMainCards.length + ' / ' + masterDeck.length + '枚）</small>' +
+            '<button type="button" class="filter-clear-btn" onclick="clearDeckFilters()">✕ 絞り込みを解除</button>' : '') + '</div>' +
         '<div class="preview-grid" id="mainPreviewGrid"></div>';
     scrollArea.appendChild(mainSection);
 

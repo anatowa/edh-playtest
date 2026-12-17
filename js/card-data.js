@@ -471,12 +471,17 @@ function buildHitDistribution(deckSize, hits, handSize) {
 // 枠（役割タグ）ごとに、初手とターンごとの「atLeast 枚以上引けている確率」を出す。
 // turns の 0 は初手7枚。統率者戦は先攻も1ターン目に引くので、T ターン目までに見るのは 7 + T 枚
 const DRAW_ODDS_TURNS = [0, 2, 3, 4, 6, 8];
-function buildDrawOddsTable(deck, atLeast) {
+const DRAW_ODDS_TYPE_KEYS = ['land', 'creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'planeswalker', 'other'];
+// by が 'type' のときは、枠の代わりにカードの種別（第1面のタイプ）で分ける。
+// 行数を枠ごとの表（7行）とそろえて切り替えても高さが変わらないよう、0枚の種別も出す（「その他」だけは、あるときに出す）
+function buildDrawOddsTable(deck, atLeast, by) {
     const cards = deck || [];
-    return Object.keys(archetypeConfig).map(key => {
-        const count = cards.filter(c => Array.isArray(c.roles) && c.roles.includes(key)).length;
-        return { key: key, count: count, odds: DRAW_ODDS_TURNS.map(t => drawOdds(cards.length, count, 7 + t, atLeast)) };
-    });
+    const rowOf = (key, count) => ({ key: key, count: count, odds: DRAW_ODDS_TURNS.map(t => drawOdds(cards.length, count, 7 + t, atLeast)) });
+    if (by === 'type') {
+        const types = cards.map(c => classifyCardType(c.typeLine));
+        return DRAW_ODDS_TYPE_KEYS.map(key => rowOf(key, types.filter(t => t === key).length)).filter(row => row.key !== 'other' || row.count > 0);
+    }
+    return Object.keys(archetypeConfig).map(key => rowOf(key, cards.filter(c => Array.isArray(c.roles) && c.roles.includes(key)).length));
 }
 
 // マナカーブの区分（0〜5 と 6以上）
