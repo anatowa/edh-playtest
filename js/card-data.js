@@ -625,6 +625,45 @@ function markBestValues(values, better) {
     return values.map(v => (v === best ? 'best' : (v === worst ? 'worst' : '')));
 }
 
+// メインデッキの1枚を外して入れ替えたデッキを作る（外すカードは名前で1枚だけ。見つからなければ null）
+function swapDeckCard(cards, removeName, addCard) {
+    const list = (cards || []).slice();
+    const idx = list.findIndex(c => c.name === removeName);
+    if (idx === -1 || !addCard) return null;
+    list.splice(idx, 1);
+    list.push(addCard);
+    return list;
+}
+
+// 入れ替える前と後のデッキで、変わる項目を並べる（引ける確率やマナカーブのようにすぐ計算できるものだけ）。
+// 枚数が変わる枠ごとに「枚数」と「4ターン目までに引ける確率」、土地が変わるなら初手の土地、それと平均マナ総量。
+// 行: { label, before, after, format: 'count' | 'percent' | 'decimal', better: 'high' | 'low' | '', status }
+const SWAP_PREVIEW_TURN = 4;
+function buildSwapPreview(commander, before, after) {
+    const rows = [];
+    const countsBefore = countDeckRoles(commander, before);
+    const countsAfter = countDeckRoles(commander, after);
+    const seen = 7 + SWAP_PREVIEW_TURN;
+    Object.keys(archetypeConfig).forEach(key => {
+        if (countsBefore[key] === countsAfter[key]) return;
+        const conf = archetypeConfig[key];
+        rows.push({ label: conf.label + 'の枚数 <small>推奨 ' + conf.min + '-' + conf.max + '</small>', before: countsBefore[key], after: countsAfter[key], format: 'count', better: '', status: archetypeStatus(countsAfter[key], conf) });
+        rows.push({
+            label: conf.label + 'を' + SWAP_PREVIEW_TURN + 'ターン目までに引ける',
+            before: drawOdds(before.length, countRole(before, key), seen, 1), after: drawOdds(after.length, countRole(after, key), seen, 1),
+            format: 'percent', better: 'high'
+        });
+    });
+    const landsBefore = countRole(before, 'land');
+    const landsAfter = countRole(after, 'land');
+    if (landsBefore !== landsAfter) {
+        rows.push({ label: '初手の土地が 2〜4枚', before: drawOdds(before.length, landsBefore, 7, 2, 4), after: drawOdds(after.length, landsAfter, 7, 2, 4), format: 'percent', better: 'high' });
+        rows.push({ label: '初手の土地が 0〜1枚', before: drawOdds(before.length, landsBefore, 7, 0, 1), after: drawOdds(after.length, landsAfter, 7, 0, 1), format: 'percent', better: 'low' });
+    }
+    rows.push({ label: '平均マナ総量 <small>土地除く</small>', before: summarizeNonLands(before).averageCmc, after: summarizeNonLands(after).averageCmc, format: 'decimal', better: '' });
+    return rows;
+}
+
 // マナカーブの区分（0〜5 と 6以上）
 function manaValueBucket(cmc) {
     const v = Math.floor(cmc || 0);

@@ -759,14 +759,15 @@
 
     <!-- スワップモーダル -->
     <div class="modal-overlay" id="swapModal">
-        <div class="modal-card md">
+        <div class="modal-card md swap-modal">
             <div class="modal-head">
                 <div>
-                    <b>🔄 メインデッキのカードと入れ替え</b>
-                    <div class="sub">入れ替えたいメインデッキのカードを選択してください</div>
+                    <b id="swapModalTitle">🔄 メインデッキのカードと入れ替え</b>
+                    <div class="sub">外すメインデッキのカードを選ぶと、入れ替えた後の変化が出ます</div>
                 </div>
                 <button class="icon-btn" onclick="closeSwapModal()" title="閉じる">✕</button>
             </div>
+            <div class="swap-preview" id="swapPreview"></div>
             <div class="modal-body list" id="swapCardListContainer"></div>
         </div>
     </div>

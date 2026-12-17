@@ -66,3 +66,34 @@ test('比較表: いちばん良い値と悪い値に印を付け、同じ値や
     assert.equal(markBestValues([null, 3.6, 3.8], 'high').join(','), ',worst,best');
     assert.equal(markBestValues([null, 3.6], 'high').join(','), ',');
 });
+
+test('入れ替え: 1枚だけ外して入れ、変わる枠と確率を並べる', () => {
+    const { swapDeckCard, buildSwapPreview } = app('swapDeckCard', 'buildSwapPreview');
+    const mk = (name, roles, cmc, typeLine) => ({ name, roles, cmc: cmc || 0, typeLine: typeLine || 'Sorcery' });
+    const deck = [];
+    for (let i = 0; i < 36; i++) deck.push(mk('島', ['land'], 0, 'Basic Land — Island'));
+    for (let i = 0; i < 63; i++) deck.push(mk('呪文' + i, ['synergy'], 3));
+    const ramp = mk('印鑑', ['ramp'], 2, 'Artifact');
+    // 見つからない名前や、入れるカードが無いときは null
+    assert.equal(swapDeckCard(deck, '無いカード', ramp), null);
+    assert.equal(swapDeckCard(deck, '島', null), null);
+    const after = swapDeckCard(deck, '島', ramp);
+    assert.equal(after.length, 99);
+    assert.equal(after.filter(c => c.name === '島').length, 35);
+    assert.equal(deck.length, 99, '元のデッキは変えない');
+
+    const rows = buildSwapPreview(null, deck, after);
+    const labels = rows.map(r => r.label.replace(/ <small>.*<\/small>/, ''));
+    // 土地が減りマナ加速が増える。シナジー枠は変わらないので出さない
+    assert.equal(labels.join(','), ['土地の枚数', '土地を4ターン目までに引ける', 'マナ加速の枚数', 'マナ加速を4ターン目までに引ける', '初手の土地が 2〜4枚', '初手の土地が 0〜1枚', '平均マナ総量'].join(','));
+    const ramps = rows.find(r => r.label.startsWith('マナ加速の枚数'));
+    assert.equal(ramps.before + '→' + ramps.after, '0→1');
+    assert.equal(ramps.status, 'under');
+    const odds = rows.find(r => r.label === 'マナ加速を4ターン目までに引ける');
+    assert.equal(odds.before, 0);
+    assert.ok(Math.abs(odds.after - 11 / 99) < 1e-9);
+    // 同じ枠どうしの入れ替えでは、枠の行は出ない
+    const same = buildSwapPreview(null, deck, swapDeckCard(deck, '呪文0', mk('別の呪文', ['synergy'], 5)));
+    assert.equal(same.length, 1);
+    assert.ok(same[0].after > same[0].before);
+});

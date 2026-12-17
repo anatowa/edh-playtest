@@ -5,6 +5,46 @@
 const manaSimCache = new Map();
 const MANA_SIM_CACHE_MAX = 12;
 
+// 統率者を半分以上の確率で唱えられる最初のターン（1始まり）。20ターン目までに届かなければ 0
+function commanderCastTurn(castBy) {
+    if (!Array.isArray(castBy)) return 0;
+    const i = castBy.findIndex(p => p >= 0.5);
+    return i < 0 ? 0 : i + 1;
+}
+
+// 色ごとの線の色と呼び名（暗い背景で見分けやすく、合計の線（青紫）とも区別できる色）
+const MANA_SIM_COLOR_STYLES = {
+    W: { label: '白', stroke: '#e9dca8' }, U: { label: '青', stroke: '#7cc4ff' }, B: { label: '黒', stroke: '#b48ead' },
+    R: { label: '赤', stroke: '#ff7b6b' }, G: { label: '緑', stroke: '#6bd38f' }, C: { label: '無色', stroke: '#c8c8c8' }
+};
+
+// 統率者の固有色ごとの「その色を出せるマナ」の平均（色の順は W U B R G）。
+// 無色（{C} を出せるマナ源。太陽の指輪など）は、デッキに1つでもあれば最後に足す
+function manaSimColorLines(r) {
+    if (!r || !Array.isArray(r.colorAverages) || !Array.isArray(r.colorIdentity)) return [];
+    const colorless = r.colorAverages[MANA_SIM_COLORS.indexOf('C')];
+    const colors = r.colorIdentity.concat(Array.isArray(colorless) && colorless.some(v => v > 0) ? ['C'] : []);
+    return colors.map(color => {
+        const i = MANA_SIM_COLORS.indexOf(color);
+        return i < 0 ? null : { color: color, label: MANA_SIM_COLOR_STYLES[color].label, stroke: MANA_SIM_COLOR_STYLES[color].stroke, values: r.colorAverages[i] };
+    }).filter(Boolean);
+}
+
+// 統率者を唱えられる確率の小さな表。マナ総量の前後のターンを並べる
+function commanderCastHtml(r) {
+    if (!r || r.reason || !Array.isArray(r.castBy)) return '';
+    const costHtml = manaCostSymbols(r.commanderCost).map(sym => '<i class="ms ms-' + sym + ' ms-cost"></i>').join('');
+    // マナ総量の1つ前のターンから5ターン分（土地だけなら、マナ総量のターンに初めて唱えられる）
+    const from = Math.max(1, Math.min(r.commanderCmc - 1, r.castBy.length - 4));
+    const picks = [0, 1, 2, 3, 4].map(k => from + k).filter(tn => tn <= r.castBy.length);
+    const half = commanderCastTurn(r.castBy);
+    return '<div class="sim-commander" title="統率者を出せるマナがあり、色マナも払えるターンまでに唱えられたゲームの割合です">' +
+        '<div class="sim-commander-head"><b>👑 統率者 <span class="sim-commander-cost">' + costHtml + '</span> を唱えられる確率</b>' +
+        '<span>' + (half ? '半分以上になるのは <b>' + half + 'ターン目</b>' : MANA_SIM_TURNS + 'ターン目までに半分に届きません') + '</span></div>' +
+        '<table class="ms-table"><tr><th>ターン</th>' + picks.map(tn => '<td>' + tn + 'T</td>').join('') + '</tr>' +
+        '<tr><th>そのターンまでに</th>' + picks.map(tn => '<td><b>' + percentText(r.castBy[tn - 1]) + '</b></td>').join('') + '</tr></table></div>';
+}
+
 // 今のデッキでの結果を返す（デッキが変わらないかぎり計算し直さない）。計算できないときは { reason }
 function getManaSimResult() {
     return getManaSimResultFor(masterCommander, masterDeck);
@@ -30,17 +70,25 @@ function getManaSimResultFor(commander, deck) {
         const hit = landDescs.filter(l => d.landType === 'basic' ? l.basic : l.types.includes(d.landType)).length;
         d.perLand = landDescs.length > 0 ? d.perLand * hit / landDescs.length : 0;
     });
+    // 乱数の種はカードの分類だけから作る（色や統率者を足しても、出せるマナの値が変わらないように）
     const signature = descs.map(d => JSON.stringify(d)).sort().join(';');
-    if (manaSimCache.has(signature)) return manaSimCache.get(signature);
+    // 統率者のカード情報が無いときは、唱えられるターンは出さない
+    const requirement = commander && hasCardData(commander) ? commanderCastRequirement(commander) : null;
+    const cacheKey = signature + '|' + JSON.stringify(requirement);
+    if (manaSimCache.has(cacheKey)) return manaSimCache.get(cacheKey);
 
-    const averages = simulateManaByTurn(descs, MANA_SIM_TRIALS, MANA_SIM_TURNS, seededRandom(signature));
+    cards.forEach((c, i) => { descs[i].colors = manaColorMaskOf(c); });
+    const games = simulateManaGames(descs, MANA_SIM_TRIALS, MANA_SIM_TURNS, seededRandom(signature), requirement, true);
     const count = (kind) => descs.filter(d => d.kind === kind).length;
     const result = {
-        averages: averages, trials: MANA_SIM_TRIALS, descs: descs,
+        averages: games.averages, castBy: games.castBy, colorAverages: games.colorAverages,
+        colorIdentity: commander && hasCardData(commander) ? cardColorIdentity(commander) : [],
+        commanderCost: requirement ? String(createSafeCardObject(commander).manaCost || '').split(' // ')[0] : '', commanderCmc: requirement ? requirement.cmc : 0,
+        trials: MANA_SIM_TRIALS, descs: descs,
         counts: { land: count('land'), source: count('source') + count('boost'), fetch: count('fetch'), extra: count('extra'), draw: count('draw') }
     };
     if (manaSimCache.size >= MANA_SIM_CACHE_MAX) manaSimCache.delete(manaSimCache.keys().next().value);
-    manaSimCache.set(signature, result);
+    manaSimCache.set(cacheKey, result);
     return result;
 }
 
@@ -65,7 +113,9 @@ function renderManaSimChart() {
         setAnalysisSummary('manaSimPanel', '計算できません');
         return;
     }
-    setAnalysisSummary('manaSimPanel', [5, 10].filter(tn => tn <= r.averages.length).map(tn => tn + 'T ' + r.averages[tn - 1].toFixed(1)).join(' ／ '));
+    const half = commanderCastTurn(r.castBy);
+    setAnalysisSummary('manaSimPanel', [5, 10].filter(tn => tn <= r.averages.length).map(tn => tn + 'T ' + r.averages[tn - 1].toFixed(1))
+        .concat(half ? ['統率者 ' + half + 'T'] : []).join(' ／ '));
 
     const W = 340, H = 160, L = 24, R = 8, T = 8, B = 20;
     const turns = r.averages.length;
@@ -79,9 +129,16 @@ function renderManaSimChart() {
     });
     // 目安: 毎ターン土地を1枚ずつ置いた場合（ターン数 = マナ数）
     svg += '<line class="ms-ref" x1="' + x(0).toFixed(1) + '" y1="' + y(1).toFixed(1) + '" x2="' + x(turns - 1).toFixed(1) + '" y2="' + y(turns).toFixed(1) + '"/>';
+    // 色ごとの線は、合計の線の下に細く描く
+    const colorLines = manaSimColorLines(r);
+    colorLines.forEach(line => {
+        svg += '<polyline class="sim-color-line" style="stroke:' + line.stroke + ';" points="' + line.values.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ') + '">' +
+            '<title>' + line.label + 'を出せるマナ</title></polyline>';
+    });
     svg += '<polyline class="ms-line" points="' + r.averages.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ') + '"/>';
     r.averages.forEach((v, i) => {
-        svg += '<circle class="ms-dot" cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="2.2"><title>' + (i + 1) + 'ターン目: 平均 ' + v.toFixed(2) + ' マナ</title></circle>';
+        const colorText = colorLines.map(line => '\n' + line.label + ': ' + line.values[i].toFixed(2)).join('');
+        svg += '<circle class="ms-dot" cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="2.2"><title>' + (i + 1) + 'ターン目: 平均 ' + v.toFixed(2) + ' マナ' + colorText + '</title></circle>';
     });
     svg += '</svg>';
     box.innerHTML = svg;
@@ -91,9 +148,14 @@ function renderManaSimChart() {
         const picks = [1, 3, 5, 10, 20].filter(tn => tn <= turns);
         note.innerHTML = '<table class="ms-table">' +
             '<tr><th>ターン</th>' + picks.map(tn => '<td>' + tn + '</td>').join('') + '</tr>' +
-            '<tr><th>出せるマナ（平均）</th>' + picks.map(tn => '<td><b>' + r.averages[tn - 1].toFixed(1) + '</b></td>').join('') + '</tr>' +
+            '<tr class="sim-total"><th>出せるマナ（平均）</th>' + picks.map(tn => '<td><b>' + r.averages[tn - 1].toFixed(1) + '</b></td>').join('') + '</tr>' +
+            colorLines.map(line => '<tr class="sim-color"><th><i style="background:' + line.stroke + ';"></i>' + line.label + 'を出せる</th>' +
+                picks.map(tn => '<td>' + line.values[tn - 1].toFixed(1) + '</td>').join('') + '</tr>').join('') +
             '</table>' +
-            '<span class="ms-legend"><i class="solid"></i>出せるマナ（平均） <i class="dashed"></i>毎ターン土地を1枚置いた場合</span>';
+            '<span class="ms-legend"><i class="solid"></i>出せるマナ（平均） ' +
+            colorLines.map(line => '<i class="color" style="border-top-color:' + line.stroke + ';"></i>' + line.label + ' ').join('') +
+            '<i class="dashed"></i>毎ターン土地を1枚置いた場合</span>' +
+            commanderCastHtml(r);
         note.title = r.trials.toLocaleString() + '回プレイした平均です。土地 ' + r.counts.land + '枚、マナを出すパーマネント ' + r.counts.source +
             '枚、土地を持ってくるカード ' + r.counts.fetch + '枚、追加の土地プレイ ' + r.counts.extra + '枚、カードを引くカード ' + r.counts.draw + '枚として計算しています。';
     }
@@ -184,11 +246,24 @@ function openManaSimInfo() {
         '<li>追加コスト（生け贄やライフの支払いなど）は、支払えるものとして扱います。</li>' +
         '</ul></div>' +
 
+        '<div><h4>色ごとの線</h4><ul>' +
+        '<li>統率者の固有色ごとに、そのターンに<b>アンタップ状態でその色を出せるマナ</b>の数の平均を細い線で出します。2色の土地は両方の色に数えるので、色ごとの線を足すと合計を超えることがあります。</li>' +
+        '<li><b>無色</b>の線は、無色マナ（{C}）を出せるマナ源（太陽の指輪、荒地など）の分です。デッキに1枚でもあれば出します。「好きな色を出せる」マナ源は、無色には数えません。</li>' +
+        '<li>土地のマナを増やすカードの分は色を問わないマナなので、色ごとの線には入りません。そのため、合計の線より低めに出ます。</li>' +
+        '</ul></div>' +
+
+        '<div><h4>統率者を唱えられる確率</h4><ul>' +
+        '<li>上と同じゲームの中で、統率者を<b>唱えられるようになった最初のターン</b>を数え、各ターンまでに唱えられたゲームの割合を出します。</li>' +
+        '<li>唱えられる条件は、そのターンに出せるマナが統率者のマナ総量以上で、かつ<b>アンタップ状態の土地とマナを出すパーマネントの色で、色マナをすべて払える</b>ことです。混成マナはどちらの色でも、ファイレクシア・マナは生命で払えるものとして扱います。{C} は無色マナを出せるマナ源でしか払えないものとして扱います。</li>' +
+        '<li>マナ源の色は、Scryfall の「出せるマナ」の情報（無ければルール文や土地タイプ）から読みます。色の決まらないフェッチランドなどは、好きな色を出せるものとします。土地のマナを増やすカードの分は、色を問わないマナとして総量にだけ数えます。</li>' +
+        '<li>そのターンにマナ加速を唱えていても、代わりに統率者を唱えられたものとして数えます。統率者税は数えません。</li>' +
+        '</ul></div>' +
+
         '<div><h4>このデッキでの分類</h4>' + deckHtml + '</div>' +
 
         '<div><h4>省略していること</h4><ul>' +
-        '<li><b>色は見ていません。</b>マナの数だけで唱えられるかを判定します。</li>' +
-        '<li><b>統率者は唱えません。</b>統率者自身がマナを出すデッキでは低めに出ます。</li>' +
+        '<li><b>出せるマナの量では色を見ていません。</b>マナの数だけで唱えられるかを判定します（色を見るのは、統率者を唱えられるかの判定だけです）。</li>' +
+        '<li><b>統率者はプレイの中では唱えません。</b>統率者自身がマナを出すデッキでは低めに出ます。</li>' +
         '<li><b>使い切りのマナは数えません。</b>宝物トークン、生け贄で出すマナ、儀式呪文などです。</li>' +
         '<li>「〜の数だけマナを出す」のような能力は、1マナとして数えます。</li>' +
         '<li>他のカードにマナ能力を与えるカード（クリーチャーをマナ源にするものなど）、色や状況で効果が変わるマナ増加は反映していません。</li>' +

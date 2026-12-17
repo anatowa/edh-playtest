@@ -1,8 +1,13 @@
 // デッキ構築画面。
 // デッキリストの読み込み、カード一覧の表示、絞り込み、役割タグの編集、候補カードとの入れ替え。
 
+// 入れ替えの小窓。外すカードを選ぶと、入れ替えた後の変化を先に見せ、「入れ替える」で実行する
+let swapPreviewTarget = null;
+let swapPreviewSeq = 0;
+
 function openSwapModal(candidateName) {
     currentCandidateToSwap = candidateName;
+    swapPreviewTarget = null;
     const deckInput = document.getElementById('deckInput');
     if (!deckInput) return;
 
@@ -18,31 +23,123 @@ function openSwapModal(candidateName) {
         }
     }
 
+    const title = document.getElementById('swapModalTitle');
+    if (title) title.innerText = '🔄 「' + candidateName + '」と入れ替えるカード';
     const container = document.getElementById('swapCardListContainer');
     if (!container) return;
     container.innerHTML = '';
+    renderSwapPreview();
 
     if (mainCardNames.length === 0) {
         container.innerHTML = '<span class="status-text">メインデッキにカードがありません。</span>';
-        return;
+    } else {
+        // 候補カードと同じ枠（シナジー枠を除く）のカードを先に並べる。入れ替える相手になりやすいため
+        const candidate = (candidateDeck || []).find(c => c.name === candidateName);
+        const keyRoles = candidate && Array.isArray(candidate.roles) ? candidate.roles.filter(r => r !== 'synergy') : [];
+        const cardOf = (name) => (masterDeck || []).find(c => c.name === name) || null;
+        const sharesRole = (name) => { const c = cardOf(name); return !!c && Array.isArray(c.roles) && c.roles.some(r => keyRoles.includes(r)); };
+        const groups = [['同じ枠のカード', mainCardNames.filter(sharesRole)], [keyRoles.length ? 'そのほかのカード' : '', mainCardNames.filter(n => !sharesRole(n))]];
+        groups.forEach(([label, names]) => {
+            if (names.length === 0) return;
+            if (label) {
+                const head = document.createElement('div');
+                head.className = 'swap-group';
+                head.innerText = label + '（' + names.length + '）';
+                container.appendChild(head);
+            }
+            names.forEach(name => {
+                const card = cardOf(name);
+                const roles = card && Array.isArray(card.roles) ? card.roles.filter(r => roleMeta[r]) : [];
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'list-btn swap-item';
+                btn.dataset.name = name;
+                btn.innerHTML = '<b>' + escapeHtml(name) + '</b><span class="swap-roles" title="' + escapeHtml(roles.map(r => archetypeConfig[r] ? archetypeConfig[r].label : r).join('・')) + '">' +
+                    roles.map(r => roleMeta[r].icon).join('') + '</span>';
+                btn.addEventListener('click', () => selectSwapTarget(name));
+                btn.addEventListener('dblclick', () => executeSwap(name));
+                container.appendChild(btn);
+            });
+        });
     }
-
-    mainCardNames.forEach((name) => {
-        let btn = document.createElement('button');
-        btn.className = 'list-btn';
-        btn.innerHTML = '🔄 <b>' + escapeHtml(name) + '</b> と入れ替える';
-        btn.addEventListener('click', () => executeSwap(name));
-        container.appendChild(btn);
-    });
 
     const modal = document.getElementById('swapModal');
     if (modal) modal.classList.add('show');
 }
 
+function selectSwapTarget(name) {
+    swapPreviewTarget = name;
+    document.querySelectorAll('#swapCardListContainer .swap-item').forEach(btn => btn.classList.toggle('active', btn.dataset.name === name));
+    renderSwapPreview();
+}
+
+function confirmSwap() {
+    if (swapPreviewTarget) executeSwap(swapPreviewTarget);
+}
+
+// 入れ替えた後の変化。すぐ計算できるものを先に出し、ターン別の出せるマナは後から足す（計算に少し時間がかかるため）
+function renderSwapPreview() {
+    const box = document.getElementById('swapPreview');
+    if (!box) return;
+    const seq = ++swapPreviewSeq;
+    const candidateName = currentCandidateToSwap;
+    const candidate = (candidateDeck || []).find(c => c.name === candidateName);
+    if (!swapPreviewTarget) {
+        box.innerHTML = '<div class="swap-preview-empty">外すカードを選ぶと、入れ替えた後の変化がここに出ます（ダブルクリックですぐ入れ替え）</div>';
+        return;
+    }
+    const after = swapDeckCard(masterDeck, swapPreviewTarget, candidate);
+    const head = '<div class="swap-preview-head"><span><b>' + escapeHtml(swapPreviewTarget) + '</b> を外して <b>' + escapeHtml(candidateName) + '</b> を入れる</span>' +
+        '<button type="button" class="primary-btn swap-confirm" onclick="confirmSwap()">🔄 入れ替える</button></div>';
+    if (!after) {
+        box.innerHTML = head + '<div class="swap-preview-empty">カードの情報が無いため、変化を計算できません（デッキを適用・分析すると出ます）</div>';
+        return;
+    }
+    const rows = buildSwapPreview(masterCommander, masterDeck, after);
+    const SWAP_TEXT = {
+        percent: (v) => percentText(v), decimal: (v) => v.toFixed(2), decimal1: (v) => v.toFixed(1),
+        turn: (v) => (v ? v + 'ターン目' : MANA_SIM_TURNS + 'T 以降'), count: (v) => String(v)
+    };
+    const rowHtml = (label, before, afterValue, format, better, status) => {
+        const text = SWAP_TEXT[format] || SWAP_TEXT.count;
+        const same = text(before) === text(afterValue);
+        // 「届かない」ターン（0）は、いちばん遅いものとして比べる
+        const value = (v) => (format === 'turn' && !v ? MANA_SIM_TURNS + 1 : v);
+        let cls = '';
+        if (status) cls = status;
+        else if (!same && better) cls = ((value(afterValue) > value(before)) === (better === 'high')) ? 'better' : 'worse';
+        return '<tr><th>' + label + '</th><td>' + text(before) + '</td><td class="arrow">→</td><td class="' + cls + '">' + text(afterValue) + '</td></tr>';
+    };
+    let html = rows.map(r => rowHtml(r.label, r.before, r.after, r.format, r.better, r.status)).join('');
+    if (!rows.some(r => r.format === 'count')) html = '<tr><th colspan="4" class="swap-same">枠の枚数は変わりません</th></tr>' + html;
+    box.innerHTML = head + '<table class="swap-table"><thead><tr><th></th><th>今</th><th></th><th>入れ替え後</th></tr></thead><tbody>' + html +
+        '<tr class="swap-sim"><th colspan="4">ターン別の出せるマナを計算中…</th></tr></tbody></table>';
+
+    setTimeout(() => {
+        if (seq !== swapPreviewSeq) return;
+        const simBefore = getManaSimResult();
+        const simAfter = getManaSimResultFor(masterCommander, after);
+        const simRow = box.querySelector('.swap-sim');
+        if (!simRow) return;
+        if (simBefore.reason || simAfter.reason) {
+            simRow.innerHTML = '<th colspan="4">ターン別の出せるマナ: ' + escapeHtml(simAfter.reason || simBefore.reason) + '</th>';
+            return;
+        }
+        let simHtml = [5, 10].map(tn => rowHtml(tn + 'ターン目の出せるマナ', simBefore.averages[tn - 1], simAfter.averages[tn - 1], 'decimal1', 'high')).join('');
+        if (Array.isArray(simBefore.castBy) && Array.isArray(simAfter.castBy)) {
+            simHtml += rowHtml('👑 統率者を唱えられる <small>半分以上</small>', commanderCastTurn(simBefore.castBy), commanderCastTurn(simAfter.castBy), 'turn', 'low') +
+                rowHtml('👑 4ターン目までに唱えられる', simBefore.castBy[3], simAfter.castBy[3], 'percent', 'high');
+        }
+        simRow.outerHTML = simHtml;
+    }, 30);
+}
+
 function closeSwapModal() {
+    swapPreviewSeq++;
     const modal = document.getElementById('swapModal');
     if (modal) modal.classList.remove('show');
     currentCandidateToSwap = null;
+    swapPreviewTarget = null;
 }
 
 function executeSwap(targetMainName) {

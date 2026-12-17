@@ -330,6 +330,17 @@ function renderDeckCompareTable() {
             return { v: v, text: v.toFixed(1) };
         }), { better: 'high' });
     });
+    // 統率者を唱えられるターン（統率者のカード情報が無いデッキは出さない）
+    const castCell = (make) => deckCompareSims.map(r => {
+        if (r === null) return { v: null, text: '…' };
+        if (r.reason || !Array.isArray(r.castBy)) return { v: null, text: '―', title: r.reason || '統率者のカード情報がありません' };
+        return make(r);
+    });
+    add('👑 統率者を唱えられる <small>半分以上の確率</small>', castCell(r => {
+        const turn = commanderCastTurn(r.castBy);
+        return turn ? { v: turn, text: turn + 'ターン目' } : { v: MANA_SIM_TURNS + 1, text: MANA_SIM_TURNS + 'T 以降' };
+    }), { better: 'low' });
+    add('👑 4ターン目までに唱えられる', castCell(r => ({ v: percentOf(r.castBy[3]), text: percentText(r.castBy[3]) })), { better: 'high' });
 
     let html = '<thead><tr><th></th>' + decks.map(d => '<th style="--deck-color:' + d.color + ';"><i class="cmp-dot"></i>' + escapeHtml(d.name) + '</th>').join('') + '</tr></thead><tbody>';
     rows.forEach(row => {

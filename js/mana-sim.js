@@ -415,14 +415,92 @@ function classifyForManaSim(card) {
     return desc;
 }
 
+// 色マナ（W U B R G）と無色マナ（C）をビットで表す。マナ源が出せる色や、統率者の色マナ・{C} の支払いに使う。
+// 「好きな色」は5色だけで、無色は含まない（{C} は無色マナを出せるマナ源でしか払えないため）
+const MANA_SIM_COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
+const MANA_SIM_ANY_COLOR = 31;
+
+// カードが出せる色マナと無色マナ（ビット列）。Scryfall の「出せるマナ」が無いときはルール文と土地タイプから読む。
+// 色の決まらない土地（フェッチランド、基本土地タイプを選ぶ土地など）は、好きな色を出せるものとして扱う
+function manaColorMaskOf(card) {
+    const c = createSafeCardObject(card);
+    const type = String(c.typeLine || '').toLowerCase();
+    const text = String(c.oracleText || '').toLowerCase();
+    let mask = 0;
+    const addColor = (letter) => { const i = MANA_SIM_COLORS.indexOf(String(letter).toUpperCase()); if (i >= 0) mask |= (1 << i); };
+    if (Array.isArray(c.producedMana) && c.producedMana.length > 0) c.producedMana.forEach(addColor);
+    else {
+        (text.match(/add [^.\n]*/g) || []).forEach(clause => (clause.match(/\{([wubrgc])\}/g) || []).forEach(sym => addColor(sym.charAt(1))));
+        if (/mana of any (one )?colou?r|any combination of colors/.test(text)) mask = MANA_SIM_ANY_COLOR;
+    }
+    MANA_SIM_LAND_TYPES.forEach((tp, i) => { if (type.includes(tp)) mask |= (1 << i); });
+    if (mask === 0 && type.includes('land') && /search your library for|choose a basic land type|as a copy of/.test(text)) {
+        const fetched = MANA_SIM_LAND_TYPES.map((tp, i) => (text.includes(tp) ? (1 << i) : 0)).reduce((a, b) => a | b, 0);
+        mask = fetched && !/\bbasic land\b/.test(text) ? fetched : MANA_SIM_ANY_COLOR;
+    }
+    return mask;
+}
+
+// 統率者を唱えるのに要るもの。マナ・コスト（第1面）から、マナ総量と色マナの記号ごとの「払える色」（ビット列）を読む。
+// 混成 {W/U} はどちらの色でも、{2/W} は色で払うものとして数える。{C} は無色マナでしか払えない記号として数える。
+// ファイレクシア・マナ {W/P} は生命で払えるので数えない
+function commanderCastRequirement(card) {
+    const c = createSafeCardObject(card);
+    const cost = String(c.manaCost || '').split(' // ')[0];
+    const pips = [];
+    (cost.match(/\{[^}]+\}/g) || []).forEach(sym => {
+        const parts = sym.slice(1, -1).toUpperCase().split('/');
+        if (parts.includes('P')) return;
+        let mask = 0;
+        parts.forEach(part => { const i = MANA_SIM_COLORS.indexOf(part); if (i >= 0) mask |= (1 << i); });
+        if (mask > 0) pips.push(mask);
+    });
+    return { cmc: Math.max(0, Math.floor(Number(c.cmc) || 0)), pips: pips };
+}
+
+// 場にあるマナ源の色（units: マナ1つごとの色のビット列）で、色マナの記号 pips をすべて払えるか
+function canPayColoredPips(pips, units) {
+    if (pips.length === 0) return true;
+    if (units.length < pips.length) return false;
+    const counts = new Map();
+    units.forEach(m => { if (m) counts.set(m, (counts.get(m) || 0) + 1); });
+    const masks = [...counts.keys()];
+    // 払える色が少ない記号から順に、マナ源を1つずつ割り当てる（行き詰まったら戻ってやり直す）
+    const order = pips.slice().sort((a, b) => masks.filter(m => m & a).length - masks.filter(m => m & b).length);
+    const assign = (k) => {
+        if (k === order.length) return true;
+        for (const m of masks) {
+            if (!(m & order[k]) || counts.get(m) === 0) continue;
+            counts.set(m, counts.get(m) - 1);
+            if (assign(k + 1)) return true;
+            counts.set(m, counts.get(m) + 1);
+        }
+        return false;
+    };
+    return assign(0);
+}
+
 // descs: メインデッキ各カードの分類。trials 回プレイして、ターンごとの出せるマナの平均を返す
 function simulateManaByTurn(descs, trials, turns, random) {
+    return simulateManaGames(descs, trials, turns, random, null).averages;
+}
+
+// simulateManaByTurn と同じゲームを回し、commander（commanderCastRequirement の戻り値）が渡されたときは
+// 各ターンまでに統率者を唱えられたゲームの割合（castBy）も返す。trackColors が真なら、ターンごとに
+// 各色（W U B R G）を出せるアンタップ状態のマナの数の平均（colorAverages[色][ターン]）も返す。
+// 色の追跡は乱数を使わないので、averages は変わらない。
+// 統率者を唱えられるのは、マナ加速を唱える前（土地を置いた後）か、唱えた後に残ったマナがマナ総量以上で、
+// アンタップ状態のマナ源の色で色マナを払えるとき（マナ加速に使ったマナで統率者も唱えた、とは数えない）
+function simulateManaGames(descs, trials, turns, random, commander, trackColors) {
     const n = descs.length;
     const totals = new Array(turns).fill(0);
     const lib = new Array(n);
     const isLand = descs.map(d => d.kind === 'land');
     // 土地を手札に戻す土地（バウンスランド）で戻ってくる土地。1マナ出るアンタップインの土地として扱う
-    const RETURNED_LAND = { kind: 'land', mana: 1, delayed: false, boosted: 0, needLands: 0, tapBelow: 0, tapAbove: 0, bounce: 0, sacLands: 0, types: '', basic: false, typeMask: 0, needMask: 0, tapBasicBelow: 0 };
+    const RETURNED_LAND = { kind: 'land', mana: 1, delayed: false, boosted: 0, needLands: 0, tapBelow: 0, tapAbove: 0, bounce: 0, sacLands: 0, types: '', basic: false, typeMask: 0, needMask: 0, tapBasicBelow: 0, colors: MANA_SIM_ANY_COLOR };
+    const castCounts = new Array(turns).fill(0);
+    const tracking = !!commander || !!trackColors;
+    const colorTotals = MANA_SIM_COLORS.map(() => new Array(turns).fill(0));
 
     const shuffle = () => {
         for (let i = 0; i < n; i++) lib[i] = i;
@@ -507,6 +585,10 @@ function simulateManaByTurn(descs, trials, turns, random) {
         let pool = 0;           // このターンにまだ使っていないマナ
         let produced = 0;       // このターンに出せるマナの合計
         const boosts = [];      // 土地が一定枚数そろうとマナが増える土地
+        // 統率者の色マナを払えるか調べるための、マナ源の色（マナ1つごとに1つ）。土地とそれ以外、使えるものと次のターンからのものに分ける
+        const readyLandUnits = [], pendingLandUnits = [], readySrcUnits = [], pendingSrcUnits = [];
+        let castTurn = -1;
+        const addUnits = (list, mana, colors) => { for (let k = 0; k < mana; k++) list.push(colors || 0); };
 
         // 土地を k 枚失う（1マナの土地とみなす。先にタップしてマナを出しておけるので、このターンのマナは減らない）
         const loseLands = (k) => {
@@ -517,6 +599,10 @@ function simulateManaByTurn(descs, trials, turns, random) {
             const fromPending = Math.min(k - fromReady, pendingLands);
             pendingLands -= fromPending;
             pending -= Math.min(pending, fromPending);
+            if (tracking) {
+                readyLandUnits.splice(Math.max(0, readyLandUnits.length - fromReady), fromReady);
+                pendingLandUnits.splice(Math.max(0, pendingLandUnits.length - fromPending), fromPending);
+            }
         };
         const entersTapped = (d) => d.delayed || (d.tapBelow > 0 && landCount < d.tapBelow) || (d.tapAbove > 0 && landCount > d.tapAbove) ||
             (d.needMask > 0 && (fieldMask & d.needMask) === 0) || (d.tapBasicBelow > 0 && basicCount < d.tapBasicBelow);
@@ -539,6 +625,7 @@ function simulateManaByTurn(descs, trials, turns, random) {
             if (mana > 0) {
                 if (tapped) { pending += mana; pendingLands++; }
                 else { ready += mana; readyLands++; pool += mana + rate; produced += mana + rate; }
+                if (tracking) addUnits(tapped ? pendingLandUnits : readyLandUnits, mana, d.colors);
             }
             for (let i = boosts.length - 1; i >= 0; i--) {
                 if (landCount >= boosts[i].need) {
@@ -572,10 +659,18 @@ function simulateManaByTurn(descs, trials, turns, random) {
             pending = 0;
             readyLands += pendingLands;
             pendingLands = 0;
+            if (tracking) {
+                readyLandUnits.push(...pendingLandUnits.splice(0));
+                readySrcUnits.push(...pendingSrcUnits.splice(0));
+            }
             for (let k = 0; k < 1 + extraDraws; k++) draw();
             pool = ready + rate * readyLands;
             produced = pool;
             let landDrops = 1 + extraDrops;
+            let checkedBeforePlays = false;
+            const tryCast = () => {
+                if (commander && castTurn < 0 && pool >= commander.cmc && canPayColoredPips(commander.pips, readyLandUnits.concat(readySrcUnits))) castTurn = turn;
+            };
 
             let progress = true;
             while (progress) {
@@ -585,7 +680,13 @@ function simulateManaByTurn(descs, trials, turns, random) {
                 while (landDrops > 0) {
                     // bestWait: 今出すとタップインだが、他の土地を先に置けばアンタップで出せるようになる土地（後回しにする）
                     let bestUntapped = -1, bestTapped = -1, bestWait = -1;
-                    const landValue = (i) => handLands[i].mana - handLands[i].bounce - handLands[i].sacLands;
+                    // 統率者にまだ足りない色。マナの量が同じ土地なら、その色を出せる土地を先に置く（量の比較には影響しない小さな差を付ける）
+                    let missing = 0;
+                    if (commander && castTurn < 0) {
+                        const have = readyLandUnits.concat(pendingLandUnits, readySrcUnits, pendingSrcUnits).reduce((a, m) => a | m, 0);
+                        commander.pips.forEach(pip => { if (!(have & pip)) missing |= pip; });
+                    }
+                    const landValue = (i) => handLands[i].mana - handLands[i].bounce - handLands[i].sacLands + ((handLands[i].colors & missing) ? 0.01 : 0);
                     for (let i = 0; i < handLands.length; i++) {
                         const l = handLands[i];
                         if (!canEnter(l)) continue;
@@ -611,6 +712,9 @@ function simulateManaByTurn(descs, trials, turns, random) {
                     progress = true;
                 }
 
+                // 土地を置いた後、マナ加速を唱える前に統率者を唱えられるか
+                if (!checkedBeforePlays) { checkedBeforePlays = true; tryCast(); }
+
                 // マナを伸ばすカードを、払える範囲で効率の良い順に唱える
                 let bestIdx = -1, bestScore = -1;
                 for (let i = 0; i < handPlays.length; i++) {
@@ -635,6 +739,7 @@ function simulateManaByTurn(descs, trials, turns, random) {
                     if (p.kind === 'source') {
                         if (p.delayed) pending += p.mana;
                         else { ready += p.mana; pool += p.mana; produced += p.mana; }
+                        if (tracking) addUnits(p.delayed ? pendingSrcUnits : readySrcUnits, p.mana, p.colors);
                     } else if (p.kind === 'boost') {
                         // すでにタップした土地には効かないので、次のターンから（この後に出る土地にはすぐ）効く
                         rate += p.perLand;
@@ -690,7 +795,23 @@ function simulateManaByTurn(descs, trials, turns, random) {
             const handSize = handLands.length + handPlays.length + handDraws.length + others;
             if (handSize > 7) shed(handSize - 7);
             totals[turn] += produced;
+            // マナ加速やカードを引く呪文を唱えた後の残りで唱えられるか
+            tryCast();
+            if (trackColors) {
+                const units = readyLandUnits.concat(readySrcUnits);
+                for (let ci = 0; ci < MANA_SIM_COLORS.length; ci++) {
+                    const bit = 1 << ci;
+                    let k = 0;
+                    for (let u = 0; u < units.length; u++) if (units[u] & bit) k++;
+                    colorTotals[ci][turn] += k;
+                }
+            }
         }
+        if (castTurn >= 0) for (let k = castTurn; k < turns; k++) castCounts[k]++;
     }
-    return totals.map(v => v / trials);
+    return {
+        averages: totals.map(v => v / trials),
+        castBy: commander ? castCounts.map(v => v / trials) : null,
+        colorAverages: trackColors ? colorTotals.map(list => list.map(v => v / trials)) : null
+    };
 }

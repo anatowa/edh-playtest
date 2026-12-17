@@ -541,6 +541,7 @@ body.shared-view .builder-sidebar { display: none; }
 #manaSimChart .ms-grid { stroke: var(--border); stroke-width: 1; }
 #manaSimChart .ms-axis { fill: var(--muted); font-size: 9px; }
 #manaSimChart .ms-ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
+#manaSimChart .sim-color-line { fill: none; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; opacity: 0.9; }
 #manaSimChart .ms-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 #manaSimChart .ms-dot { fill: #fff; stroke: var(--accent); stroke-width: 1.2; }
 .info-btn {
@@ -563,11 +564,24 @@ body.shared-view .builder-sidebar { display: none; }
 .ms-table th { text-align: left; font-weight: 400; color: var(--muted); padding: 3px 6px 3px 0; white-space: nowrap; }
 .ms-table td { text-align: center; padding: 3px 4px; color: var(--text-dim); }
 .ms-table tr:first-child th, .ms-table tr:first-child td { border-bottom: 1px solid var(--border); }
-.ms-table tr:last-child td b { font-size: 13px; }
+.ms-table tr:last-child td b, .ms-table tr.sim-total td b { font-size: 13px; }
 #manaSimNote .ms-legend { color: var(--muted); font-size: 10px; }
+/* 統率者を唱えられる確率 */
+.sim-commander { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
+.sim-commander-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; font-size: 11.5px; color: #fff; font-weight: 700; margin-bottom: 2px; }
+.sim-commander-head > b { display: inline-flex; align-items: center; gap: 4px; }
+.sim-commander-cost { display: inline-flex; gap: 1px; }
+.sim-commander-cost .ms-cost { font-size: 11px; }
+.sim-commander-head > span { font-weight: 400; color: var(--text-dim); font-size: 11px; }
+.sim-commander .ms-table { margin-bottom: 0; }
 #manaSimNote .ms-legend i { display: inline-block; width: 16px; height: 0; margin: 0 4px 3px 8px; border-top: 2px solid var(--accent); }
 #manaSimNote .ms-legend i:first-child { margin-left: 0; }
 #manaSimNote .ms-legend i.dashed { border-top: 1px dashed var(--muted); }
+#manaSimNote .ms-legend i.color { border-top-width: 1.5px; border-top-style: solid; margin-left: 6px; }
+/* 色ごとの行は、合計の行より小さく出す */
+.ms-table tr.sim-color th { font-size: 10.5px; }
+.ms-table tr.sim-color th i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+.ms-table tr.sim-color td { font-size: 11px; color: var(--text-dim); padding-top: 1px; padding-bottom: 1px; }
 .analysis-title { font-weight: 700; color: #fff; display: flex; justify-content: space-between; font-size: 12px; }
 .analysis-title span:last-child:not(:first-child) { color: var(--muted); font-weight: 400; font-size: 11px; }
 .analysis-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 6px; }
@@ -2301,3 +2315,28 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
     .cmp-table td { min-width: 60px; }
     .cmp-table { min-width: 0; font-size: 12px; }
 }
+
+/* 入れ替えの小窓。上に入れ替えた後の変化、下に外すカードの一覧 */
+.modal-card.swap-modal { width: min(560px, 96vw); max-height: 88vh; }
+.swap-preview { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); flex: none; max-height: 52vh; overflow-y: auto; }
+.swap-preview-empty { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.swap-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--text-dim); margin-bottom: 6px; }
+.swap-preview-head b { color: #fff; }
+.swap-confirm { flex: none; padding: 6px 14px; font-size: 12.5px; }
+.swap-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.swap-table th, .swap-table td { padding: 3px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.swap-table thead th { color: var(--muted); font-weight: 400; font-size: 11px; text-align: right; }
+.swap-table tbody th { text-align: left; font-weight: 400; color: var(--text-dim); white-space: normal; }
+.swap-table tbody th small { color: var(--muted); font-size: 10px; margin-left: 4px; }
+.swap-table td { text-align: right; color: var(--text); }
+.swap-table td.arrow { color: var(--muted); text-align: center; width: 1em; }
+.swap-table td.better { color: var(--success); font-weight: 700; }
+.swap-table td.worse { color: #ff8a7a; font-weight: 700; }
+.swap-table td.ok { color: var(--success); font-weight: 700; }
+.swap-table td.under { color: var(--danger); font-weight: 700; }
+.swap-table td.over { color: var(--warn); font-weight: 700; }
+.swap-table .swap-same, .swap-table .swap-sim th { color: var(--muted); font-size: 11px; }
+.swap-group { font-size: 11px; color: var(--muted); font-weight: 700; padding: 6px 2px 2px; }
+.list-btn.swap-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.list-btn.swap-item.active { border-color: var(--accent); background: var(--accent-soft); }
+.swap-roles { flex: none; font-size: 12px; letter-spacing: 1px; }
