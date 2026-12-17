@@ -146,6 +146,15 @@ function getDisplayCardFace(safeCard) {
     };
 }
 
+// 手札から戦場に出すとき、土地の段に置くかどうか。
+// 裏返してある両面カードは裏面のタイプで決める（裏面だけが土地のカードを、土地として出せるように）
+function entersAsLand(safeCard) {
+    if (!safeCard) return false;
+    const backType = safeCard.isFlipped && safeCard.backFace ? String(safeCard.backFace.typeLine || '') : '';
+    if (backType) return backType.toLowerCase().includes('land');
+    return !!safeCard.isLand;
+}
+
 // タイプやマナコストなどのカード情報を取得済みかどうか（名前だけの仮データは false）
 function hasCardData(c) {
     return !!(c && c.typeLine && c.typeLine !== 'Other');

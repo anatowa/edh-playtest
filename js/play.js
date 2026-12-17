@@ -151,6 +151,7 @@ function mulliganPutBottom(uid) {
     if (idx === -1) return;
     if (hand[idx].isCommander) { showToast('統率者は山札の下に置けません', 'warn'); return; }
     const safeC = createSafeCardObject(hand.splice(idx, 1)[0]);
+    safeC.isFlipped = false;
     library.unshift(safeC);
     mulliganBottomPending--;
     renderPlayBoard();
@@ -508,6 +509,8 @@ function playFromHandToBattlefield(uid) {
     if (card) {
         const safeC = createSafeCardObject(card);
         safeC.tapped = false;
+        // 手札で裏返してあれば、その面のまま戦場に出す
+        safeC.isLand = entersAsLand(safeC);
         battlefield.push(safeC);
     }
     renderPlayBoard();
@@ -601,6 +604,16 @@ function setTappedByUids(uids, tapped) {
 
 function flipBattlefieldCardByUid(uid) {
     const card = (battlefield || []).find(c => c && String(c.uid) === String(uid));
+    if (!card || !card.backFace) return;
+    card.isFlipped = !card.isFlipped;
+    renderPlayBoard();
+    const disp = getDisplayCardFace(card);
+    showToast('「' + disp.name + '」に裏返しました');
+}
+
+// 手札の両面カードを裏返す（どちらの面で出すかを、出す前に選べるように）
+function flipHandCardByUid(uid) {
+    const card = (hand || []).find(c => c && String(c.uid) === String(uid));
     if (!card || !card.backFace) return;
     card.isFlipped = !card.isFlipped;
     renderPlayBoard();

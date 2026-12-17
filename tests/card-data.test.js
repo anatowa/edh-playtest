@@ -54,3 +54,15 @@ test('normalizeCardNameKey: 大文字小文字や前後の空白の違いを吸�
     // 日本語名のあとに付けた注記（かっこ書き）は無視する
     assert.equal(normalizeCardNameKey('太陽の指輪（Sol Ring）'), '太陽の指輪');
 });
+
+test('手札から出すとき、裏返してある両面カードは裏面のタイプで土地かどうかを決める', () => {
+    const { entersAsLand } = app('entersAsLand');
+    const back = { name: '裏', imageUrl: 'b', typeLine: 'Land' };
+    assert.strictEqual(entersAsLand({ isLand: false, isFlipped: true, backFace: back }), true);
+    assert.strictEqual(entersAsLand({ isLand: false, isFlipped: false, backFace: back }), false);
+    assert.strictEqual(entersAsLand({ isLand: true, isFlipped: true, backFace: { name: '裏', typeLine: 'Legendary Creature — Demon' } }), false);
+    // 裏面のタイプが分からないとき・片面のカードは、元の判定のまま
+    assert.strictEqual(entersAsLand({ isLand: true, isFlipped: true, backFace: { name: '裏', typeLine: '' } }), true);
+    assert.strictEqual(entersAsLand({ isLand: true, isFlipped: true, backFace: null }), true);
+    assert.strictEqual(entersAsLand(null), false);
+});

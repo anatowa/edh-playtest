@@ -437,7 +437,7 @@ function renderPlayBoard() {
         div.innerHTML = '<div class="card-frame"><div class="card-visual">' + imgHtml + '</div>' + taxHtml + '</div>' +
             '<div class="card-name" title="' + escapeHtml(safeCmd.name) + '">' + escapeHtml(safeCmd.name) + '</div>';
         
-        // 手札と同じく、クリックは拡大、ダブルクリックは戦場へ
+        // クリックは拡大、ダブルクリックは戦場へ
         let zoomTimer = null;
         const imgEl = div.querySelector('img');
         if (imgEl && safeCmd.imageUrl) {
@@ -553,9 +553,13 @@ function renderPlayBoard() {
             div.addEventListener('dragend', handleDragEnd);
 
             let imgHtml = buildCardVisualHtml(safeCard, false);
+            // 裏返してあるときは、名前も拡大も裏面のものにする
+            const disp = getDisplayCardFace(safeCard);
+            const flippedChipHtml = safeCard.isFlipped && safeCard.backFace ? '<div class="status-chip flipped">🔄 裏面表示中</div>' : '';
 
             div.innerHTML = '<div class="card-frame"><div class="card-visual">' + imgHtml + '</div><div class="card-overlay"></div></div>' +
-                '<div class="card-name" title="' + escapeHtml(safeCard.name) + '">' + escapeHtml(safeCard.name) + '</div>';
+                flippedChipHtml +
+                '<div class="card-name" title="' + escapeHtml(disp.name) + '">' + escapeHtml(disp.name) + '</div>';
             const overlay = div.querySelector('.card-overlay');
 
             // 山札の下に置くカードを選んでいる間は、クリックでそのカードを下に置く（拡大やダブルクリックより先に見る）
@@ -565,21 +569,27 @@ function renderPlayBoard() {
                 mulliganPutBottom(safeCard.uid);
             }, true);
 
-            // クリックは拡大、ダブルクリックは戦場へ。ダブルクリックの1回目で拡大が開かないよう、少し待ってから開く
-            let zoomTimer = null;
-            const imgEl = div.querySelector('img');
-            if (imgEl && safeCard.imageUrl) {
-                imgEl.addEventListener('click', (e) => {
-                    clearTimeout(zoomTimer);
-                    if (e.detail > 1) return;
-                    zoomTimer = setTimeout(() => openModal(safeCard.imageUrl, safeCard.name), 260);
-                });
-            }
+            // ダブルクリックで戦場へ。拡大はカーソルを置くと出るので、クリックでは開かない
             div.addEventListener('dblclick', (e) => {
                 if (e.target.closest('.card-overlay') || mulliganBottomPending > 0) return;
-                clearTimeout(zoomTimer);
                 playFromHandToBattlefield(safeCard.uid);
             });
+
+            // 両面カードは、出す前にどちらの面にするかを選べるようにする
+            if (safeCard.backFace) {
+                const flipRow = document.createElement('div');
+                flipRow.className = 'card-mini-actions';
+                const btnFlip = document.createElement('button');
+                btnFlip.className = 'mini-btn';
+                btnFlip.style.background = '#f39c12';
+                btnFlip.style.color = '#000';
+                btnFlip.style.fontWeight = 'bold';
+                btnFlip.innerText = safeCard.isFlipped ? '🔄 表面へ' : '🔄 裏返す';
+                btnFlip.title = safeCard.isFlipped ? ('表面（' + safeCard.name + '）に戻す') : ('裏面（' + safeCard.backFace.name + '）に裏返す');
+                btnFlip.addEventListener('click', () => flipHandCardByUid(safeCard.uid));
+                flipRow.appendChild(btnFlip);
+                overlay.appendChild(flipRow);
+            }
 
             const actionsDiv = document.createElement('div');
             actionsDiv.className = 'card-mini-actions';

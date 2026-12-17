@@ -1393,6 +1393,8 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 .hand-zone .card-wrapper:hover::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: calc(var(--card-h) * 0.45); }
 /* カードの名前や文章を隠さないよう、操作ボタンはカードの上側に出す。名前はカードで読めるので出さない */
 .hand-zone .card-name { display: none; }
+/* 手札は下が画面の端なので、裏面表示中の印はカードの上の縁に重ねて出す */
+.hand-zone .status-chip { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); z-index: 2; white-space: nowrap; pointer-events: none; }
 /* 引いたばかりのカードを少しの間だけ目立たせる */
 .hand-zone .card-wrapper.just-drawn .card-frame { animation: just-drawn 1.1s ease-out; border-radius: 6px; }
 @keyframes just-drawn {

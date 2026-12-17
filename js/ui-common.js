@@ -78,6 +78,30 @@ function closeTopmostModal() {
     if (isModalOpen('deckLibraryModal')) { closeDeckLibrary(); return; }
 }
 
+// 拡大プレビューの大きさと位置を決める。large のときは、クリックで開く拡大表示と同じくらいの大きさにする。
+// rect はカーソルを置いた要素の位置。右に置けなければ左に、どちらにも収まらなければ広いほうに寄せる
+function computeHoverPreviewBox(rect, viewW, viewH, large) {
+    const ratio = 300 / 418, gap = 16, margin = 8;
+    let h = large ? Math.min(viewH * 0.82, 936) : 418;
+    h = Math.min(h, viewH - margin * 2, (viewW - margin * 2) / ratio);
+    const w = h * ratio;
+    let left = rect.right + gap;
+    if (left + w > viewW - margin) {
+        const roomRight = viewW - rect.right, roomLeft = rect.left;
+        left = (rect.left - gap - w >= margin || roomLeft > roomRight) ? rect.left - gap - w : left;
+    }
+    left = Math.min(Math.max(margin, left), viewW - w - margin);
+    const top = Math.min(Math.max(margin, rect.top + rect.height / 2 - h / 2), viewH - h - margin);
+    return { left, top, width: w, height: h };
+}
+
+function placeHoverPreview(box, pos) {
+    box.style.left = pos.left + 'px';
+    box.style.top = pos.top + 'px';
+    box.style.width = pos.width + 'px';
+    box.style.height = pos.height + 'px';
+}
+
 // 一人回し画面でカードにカーソルを置くと拡大プレビューを出す
 function initHoverPreview() {
     const box = document.getElementById('hoverPreview');
@@ -93,23 +117,20 @@ function initHoverPreview() {
     document.addEventListener('mouseover', (e) => {
         const t = e.target;
         if (!(t instanceof HTMLImageElement) || !t.closest('#viewPlay .card-visual')) return;
-        // 手札はカーソルを置くとカード自体が大きくせり上がるので、プレビューは出さない
-        if (t.closest('.hand-zone')) return;
         clearTimeout(timer);
         timer = setTimeout(() => {
             if (!t.isConnected || draggedCardUid || isAnyModalOpen()) return;
-            previewImg.src = t.src;
-            const r = t.getBoundingClientRect();
-            const w = 300, h = 418, gap = 16;
-            let left = r.right + gap;
-            let top = r.top + r.height / 2 - h / 2;
-            if (left + w > window.innerWidth - 8) {
-                left = r.left - gap - w;
+            const url = t.src;
+            previewImg.src = url;
+            previewImg.dataset.shown = url;
+            // 大きく出すとぼやけるので、高解像度版が読み込めたら差し替える（拡大表示と同じやり方）
+            const large = largeImageUrlOf(url);
+            if (large) {
+                const loader = new Image();
+                loader.onload = () => { if (previewImg.dataset.shown === url && box.classList.contains('show')) previewImg.src = large; };
+                loader.src = large;
             }
-            left = Math.min(Math.max(8, left), window.innerWidth - w - 8);
-            top = Math.min(Math.max(8, top), window.innerHeight - h - 8);
-            box.style.left = left + 'px';
-            box.style.top = top + 'px';
+            placeHoverPreview(box, computeHoverPreviewBox(t.getBoundingClientRect(), window.innerWidth, window.innerHeight, true));
             box.classList.add('show');
         }, 450);
     });
@@ -125,15 +146,10 @@ function initHoverPreview() {
 function showHoverPreviewFor(el, imageUrl) {
     const box = document.getElementById('hoverPreview');
     if (!box || !el || !imageUrl || isAnyModalOpen()) return;
-    box.querySelector('img').src = imageUrl;
-    const r = el.getBoundingClientRect();
-    const w = 300, h = 418, gap = 12;
-    let left = r.right + gap;
-    if (left + w > window.innerWidth - 8) left = r.left - gap - w;
-    left = Math.min(Math.max(8, left), window.innerWidth - w - 8);
-    const top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), window.innerHeight - h - 8);
-    box.style.left = left + 'px';
-    box.style.top = top + 'px';
+    const img = box.querySelector('img');
+    img.src = imageUrl;
+    img.dataset.shown = imageUrl;
+    placeHoverPreview(box, computeHoverPreviewBox(el.getBoundingClientRect(), window.innerWidth, window.innerHeight, false));
     box.classList.add('show');
 }
 
