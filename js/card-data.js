@@ -460,6 +460,14 @@ function drawOdds(deckSize, hits, seen, min, max) {
     return Math.min(1, sum / total);
 }
 
+// 初手 handSize 枚に当たりがちょうど 0 枚、1 枚、… ある確率を並べる（土地の枚数の分布に使う）
+function buildHitDistribution(deckSize, hits, handSize) {
+    const size = Math.max(0, Math.min(handSize, deckSize));
+    const dist = [];
+    for (let i = 0; i <= size; i++) dist.push(drawOdds(deckSize, hits, size, i, i));
+    return dist;
+}
+
 // 枠（役割タグ）ごとに、初手とターンごとの「atLeast 枚以上引けている確率」を出す。
 // turns の 0 は初手7枚。統率者戦は先攻も1ターン目に引くので、T ターン目までに見るのは 7 + T 枚
 const DRAW_ODDS_TURNS = [0, 2, 3, 4, 6, 8];

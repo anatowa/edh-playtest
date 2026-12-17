@@ -737,7 +737,6 @@
                     <div id="openingHandInfo" class="sub"></div>
                 </div>
                 <div class="head-actions">
-                    <button class="secondary-btn gold" onclick="openHandSimulation()" title="初手7枚を100万回引いて、カード種別ごとの割合を集計します">📊 100万回検証</button>
                     <button class="secondary-btn" id="openingHandCloseBtn" onclick="closeOpeningHand()">閉じる</button>
                 </div>
             </div>
@@ -746,22 +745,6 @@
                 <div id="openingHandGrid"></div>
             </div>
             <div id="openingHandCaption" class="hint"></div>
-        </div>
-    </div>
-
-    <!-- 初手7枚の検証（100万回シミュレーション）モーダル -->
-    <div class="modal-overlay" id="handSimModal">
-        <div class="modal-card md" style="width:min(760px, 94vw); max-height:92vh;">
-            <div class="modal-head">
-                <div>
-                    <b>📊 初手7枚の検証</b>
-                    <div id="handSimInfo" class="sub"></div>
-                </div>
-                <div class="head-actions">
-                    <button class="secondary-btn" onclick="closeHandSimulation()">閉じる</button>
-                </div>
-            </div>
-            <div class="modal-body" id="handSimBody"></div>
         </div>
     </div>
 

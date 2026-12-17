@@ -216,24 +216,6 @@ header {
 #openingHandCaption { text-align: center; padding: 0 16px 14px; min-height: 20px; font-size: 14px; font-weight: 600; color: #fff; }
 #openingHandCaption.hint { color: var(--muted); font-weight: 400; font-size: 12px; }
 @media (max-width: 700px) { #openingHandModal { --oh-w: min(29vw, 32vh); --oh-overlap: 0.64; } }
-/* 初手7枚の検証結果 */
-.sim-title { font-size: 12.5px; font-weight: 700; color: #fff; margin: 0 0 6px; }
-.sim-note { font-size: 11px; color: var(--muted); line-height: 1.5; margin: 0; }
-.sim-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.sim-table th { text-align: right; font-weight: 600; color: var(--muted); font-size: 11px; padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.sim-table th:first-child, .sim-table td:first-child { text-align: left; }
-.sim-table td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sim-table td.bar-cell { width: 34%; padding-left: 12px; }
-.sim-bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
-.sim-bar > i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), #8fb0ff); }
-.sim-share { font-weight: 700; color: #fff; }
-.sim-dist { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end; height: 150px; }
-.sim-dist-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.sim-dist-col .v { margin-bottom: 3px; }
-.sim-dist-col .b { width: 100%; max-width: 46px; border-radius: 4px 4px 0 0; background: var(--surface-3); min-height: 2px; }
-.sim-dist-col.good .b { background: linear-gradient(180deg, #5fd38d, #2f9e62); }
-.sim-dist-col.good .v { color: #fff; font-weight: 700; }
-.sim-dist-col .l { margin-top: 4px; color: var(--muted); }
 .viewer-open-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
 .viewer-open-btn:active { transform: translateY(1px); }
 .primary-btn:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
@@ -585,7 +567,13 @@ body.shared-view .builder-sidebar { display: none; }
 .odds-cell.low { color: var(--muted); }
 .odds-note { font-size: 11px; color: var(--text-dim); }
 .odds-note b { color: #fff; }
-.odds-note span { color: var(--muted); font-size: 10.5px; }
+.odds-note > span { color: var(--muted); font-size: 10.5px; }
+/* 初手の土地の枚数ごとの確率。ちょうどよい枚数（2〜4枚）だけ色を付ける */
+.odds-dist { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin: 4px 0 5px; }
+.odds-dist-col { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 3px 0; border-radius: 4px; background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.odds-dist-col .l { color: var(--muted); font-size: 10px; }
+.odds-dist-col .v { color: var(--text-dim); font-size: 11px; }
+.odds-dist-col.good .v { color: var(--success); font-weight: 700; }
 .odds-select { flex: none; width: auto; height: 22px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 5px; font-size: 11px; padding: 1px 4px; }
 
 .archetype-item, .manabase-item {

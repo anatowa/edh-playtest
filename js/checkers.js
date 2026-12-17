@@ -170,8 +170,13 @@ function renderDrawOdds() {
     const note = document.getElementById('drawOddsNote');
     if (note) {
         const lands = deck.filter(c => Array.isArray(c.roles) && c.roles.includes('land')).length;
-        note.innerHTML = '初手7枚に土地が 2〜4枚: <b>' + percent(drawOdds(deck.length, lands, 7, 2, 4)) + '</b>' +
-            '　<span>山札 ' + deck.length + '枚 ／ T はそのターンまで（毎ターン1枚引く）</span>';
+        // 小さい確率は丸めると 0% になって事故率が読めないので、10% 未満は小数1桁まで出す
+        const fine = (p) => (p < 0.0995 ? (p * 100).toFixed(1) : Math.round(p * 100)) + '%';
+        const dist = buildHitDistribution(deck.length, lands, 7);
+        note.innerHTML = '<div class="odds-note-line">初手7枚の土地の枚数　2〜4枚: <b>' + percent(drawOdds(deck.length, lands, 7, 2, 4)) + '</b></div>' +
+            '<div class="odds-dist">' + dist.map((p, i) => '<div class="odds-dist-col' + (i >= 2 && i <= 4 ? ' good' : '') + '" title="初手7枚に土地がちょうど' + i + '枚ある確率">' +
+                '<span class="l">' + i + '枚</span><span class="v">' + fine(p) + '</span></div>').join('') + '</div>' +
+            '<span>山札 ' + deck.length + '枚 ／ T はそのターンまで（毎ターン1枚引く）</span>';
     }
 }
 

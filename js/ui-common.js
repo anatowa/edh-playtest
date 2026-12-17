@@ -61,7 +61,6 @@ const MODAL_CLOSERS = [
     ['dialogModal', () => closeDialog(null)],
     ['imageModal', () => closeModal()],
     ['manaSimInfoModal', () => closeManaSimInfo()],
-    ['handSimModal', () => closeHandSimulation()],
     ['openingHandModal', () => closeOpeningHand()],
     ['imageAssignModal', () => closeImageAssignModal()],
     ['attachModal', () => closeAttachModal()],

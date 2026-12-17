@@ -211,3 +211,13 @@ test('引ける確率: 枠ごとの枚数と、初手・ターンごとの確率
     assert.ok(buildDrawOddsTable(deck, 2).find(r => r.key === 'ramp').odds[0] < ramp.odds[0]);
     assert.equal(buildDrawOddsTable([], 1)[0].odds[0], 0);
 });
+
+test('引ける確率: 初手の土地の枚数ごとの確率は、合計が1になる', () => {
+    const { buildHitDistribution, drawOdds } = app('buildHitDistribution', 'drawOdds');
+    const dist = buildHitDistribution(99, 36, 7);
+    assert.equal(dist.length, 8);
+    assert.ok(Math.abs(dist.reduce((a, b) => a + b, 0) - 1) < 1e-9);
+    assert.ok(Math.abs(dist[2] + dist[3] + dist[4] - drawOdds(99, 36, 7, 2, 4)) < 1e-9);
+    // 7枚より少ないデッキは、全部引いた枚数で決まる
+    assert.equal(buildHitDistribution(3, 2, 7).join(','), '0,0,1,0');
+});
