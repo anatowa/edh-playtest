@@ -555,37 +555,34 @@ function renderBuilderPreview() {
             // 左の列は「何が何枚あり、どれくらい引けるか」、右の列は「マナが足りるか」でまとめる
             '<div class="analysis-col">' +
             '<div id="archetypeCheckerPanel" class="analysis-panel">' +
-            '<div class="analysis-title">' +
-            '<span>📊 アーキタイプ枠チェッカー</span>' +
-            '<span id="archetypeTotalInfo"></span>' +
-            '</div>' +
+            analysisTitleHtml('archetypeCheckerPanel', '📊 アーキタイプ枠チェッカー', '<span id="archetypeTotalInfo"></span>') +
             '<div id="archetypeGrid" class="analysis-grid"></div>' +
             '</div>' +
             '<div id="drawOddsPanel" class="analysis-panel">' +
-            '<div class="analysis-title"><span title="山札から、初手7枚と毎ターンの1枚で引ける確率です。マリガンや追加のドローは含めません">🎯 引ける確率</span>' +
-            '<span class="odds-controls"><span class="odds-by-group" title="行の分け方">' +
+            analysisTitleHtml('drawOddsPanel', '🎯 引ける確率', '<span class="odds-controls"><span class="odds-by-group" title="行の分け方">' +
             '<button type="button" class="odds-by-btn" data-by="role" onclick="setDrawOddsBy(\'role\')" title="役割の枠（土地・マナ加速・ドローなど）で分ける">枠ごと</button>' +
             '<button type="button" class="odds-by-btn" data-by="type" onclick="setDrawOddsBy(\'type\')" title="カードの種別（クリーチャー・インスタントなど）で分ける">種別ごと</button></span>' +
             '<select id="drawOddsAtLeast" class="odds-select" onchange="setDrawOddsAtLeast(this.value)" title="何枚以上引けている確率を出すか">' +
-            '<option value="1">1枚以上</option><option value="2">2枚以上</option><option value="3">3枚以上</option></select></span></div>' +
+            '<option value="1">1枚以上</option><option value="2">2枚以上</option><option value="3">3枚以上</option></select></span>',
+                '山札から、初手7枚と毎ターンの1枚で引ける確率です。マリガンや追加のドローは含めません') +
             '<div id="drawOddsTable" class="odds-table"></div>' +
             '<div id="drawOddsNote" class="odds-note"></div>' +
             '</div>' +
             '</div>' +
             '<div class="analysis-col mana">' +
             '<div id="manabaseCheckerPanel" class="analysis-panel">' +
-            '<div class="analysis-title"><span>🧪 マナベース適合チェッカー</span></div>' +
+            analysisTitleHtml('manabaseCheckerPanel', '🧪 マナベース適合チェッカー') +
             '<div id="manabaseGrid" class="analysis-grid"></div>' +
             '</div>' +
             '<div class="curve-col">' +
             '<div id="manaCurvePanel" class="analysis-panel curve">' +
-            '<div class="analysis-title"><span>📈 マナカーブ（土地除く）</span></div>' +
+            analysisTitleHtml('manaCurvePanel', '📈 マナカーブ（土地除く）') +
             '<div id="manaCurveBars"></div>' +
             '<div id="manaCurveNote"></div>' +
             '</div>' +
             '<div id="manaSimPanel" class="analysis-panel curve">' +
-            '<div class="analysis-title"><span title="初手7枚から20ターン目まで、土地を置きマナ加速を最優先で唱えた場合に、各ターンで出せるマナの平均です">⚡ ターン別の出せるマナ</span>' +
-            '<button type="button" class="info-btn" onclick="openManaSimInfo()" title="前提条件と補足を見る" aria-label="前提条件と補足を見る">?</button></div>' +
+            analysisTitleHtml('manaSimPanel', '⚡ ターン別の出せるマナ', '<button type="button" class="info-btn" onclick="openManaSimInfo()" title="前提条件と補足を見る" aria-label="前提条件と補足を見る">?</button>',
+                '初手7枚から20ターン目まで、土地を置きマナ加速を最優先で唱えた場合に、各ターンで出せるマナの平均です') +
             '<div id="manaSimChart"></div>' +
             '<div id="manaSimNote"></div>' +
             '</div>' +
@@ -597,6 +594,7 @@ function renderBuilderPreview() {
         if (showCommander) cmdGrid.appendChild(createCardWrapperElement(showCommander, false, issueTextOf(showCommander)));
         else cmdGrid.style.display = 'none';
         
+        applyAnalysisCollapse();
         renderArchetypeChecker();
         renderManabaseChecker(masterDeck);
         renderDrawOdds();

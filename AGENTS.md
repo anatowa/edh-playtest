@@ -85,6 +85,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
   - `edh_decks_data`: デッキ一覧（デッキ名、リスト、候補、カードごとの設定）。書き込みは `persistDecksData`（`deck-storage.js`）を通す。共有 URL で開いたデッキの表示中は保存しない
   - `edh_card_data_cache_v1`: カード情報のキャッシュ
   - `edh_card_search_mode`: 検索モード
+  - `edh_analysis_collapsed`: デッキ構築の分析パネルのうち、閉じているもの（パネルの id の配列）
   - `edh_price_cards` / `edh_price_options` / `edh_price_results` / `edh_price_images_v1`: 価格調査のカードリスト、検索条件、前回の結果、カード画像の URL
   - `edh_price_relay`: 合言葉つきの中継サーバーの URL と合言葉、接続先の選択（`mode`: `local` / `relay`。無ければ自動）
 - **WONDER（wonder.wisdom-guild.net）への問い合わせは必ず `server.js` または `worker/src/index.js` の `fetchUpstream` を通す。** 2 秒以上間隔を空けて1件ずつ送り、同じ検索は 10 分キャッシュする仕組みが入っている。Workers は要求ごとに別々のインスタンスで動くことがあり、間隔もキャッシュ（メモリ上。Cache API は `*.workers.dev` では効かない）も同じインスタンスの中でしか効かないので、中継経由のときはカード間の 2 秒待ちを画面側（`fetchPriceCard`）でも行う。WONDER の `robots.txt` は検索ページのクロールを禁止しているため、人が操作したときだけ検索する個人利用の前提を崩さない（自動で繰り返す処理を足さない）。

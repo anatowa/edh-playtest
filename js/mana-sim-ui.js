@@ -62,8 +62,10 @@ function renderManaSimChart() {
     if (r.reason) {
         box.innerHTML = '<div class="mana-sim-empty">' + r.reason + '</div>';
         if (note) note.innerText = '';
+        setAnalysisSummary('manaSimPanel', '計算できません');
         return;
     }
+    setAnalysisSummary('manaSimPanel', [5, 10].filter(tn => tn <= r.averages.length).map(tn => tn + 'T ' + r.averages[tn - 1].toFixed(1)).join(' ／ '));
 
     const W = 340, H = 160, L = 24, R = 8, T = 8, B = 20;
     const turns = r.averages.length;

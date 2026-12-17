@@ -514,6 +514,21 @@ body.shared-view .builder-sidebar { display: none; }
     flex-direction: column;
     gap: 8px;
 }
+/* 開閉できる見出し。閉じたパネルは見出しと要点だけを出し、列の高さに合わせて伸ばさない */
+.analysis-title.toggle { cursor: pointer; user-select: none; align-items: center; gap: 8px; border-radius: 4px; }
+.analysis-title.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.analysis-title.toggle > span:first-child { flex: none; }
+.analysis-chevron { display: inline-block; width: 0; height: 0; margin: 0 7px 1px 1px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--muted); vertical-align: middle; transition: transform 0.15s; }
+.analysis-title.toggle:hover .analysis-chevron { border-top-color: #fff; }
+.analysis-summary { display: none; font-style: normal; font-weight: 400; font-size: 11px; color: var(--text-dim); margin-left: auto; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.analysis-panel.collapsed .analysis-chevron { transform: rotate(-90deg); }
+.analysis-panel.collapsed .analysis-summary { display: block; }
+/* 中身には id で display を決めているもの（#manaCurveBars など）があるので、それより優先させる */
+.analysis-panel.collapsed > :not(.analysis-title) { display: none !important; }
+.analysis-panel.collapsed .analysis-title > :not(:first-child):not(.analysis-summary) { display: none; }
+.analysis-col > .analysis-panel.collapsed { flex: none; }
+.curve-col > .analysis-panel.collapsed { align-self: flex-start; }
+@media (max-width: 700px) { .curve-col > .analysis-panel.collapsed { align-self: stretch; } }
 /* グラフ2つは横に並べ、左の列と下端をそろえる */
 .curve-col { display: flex; gap: 10px; flex: 1 0 auto; min-width: 0; }
 .analysis-panel.curve { box-sizing: border-box; min-width: 0; }
