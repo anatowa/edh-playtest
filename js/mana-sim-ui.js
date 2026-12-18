@@ -50,14 +50,8 @@ function getManaSimResult() {
     return getManaSimResultFor(masterCommander, masterDeck);
 }
 
-// 指定したデッキ（統率者と、それ以外のカード）での結果を返す
-function getManaSimResultFor(commander, deck) {
-    const cards = deck || [];
-    const total = (commander ? 1 : 0) + cards.length;
-    if (total !== 100) return { reason: '100枚のデッキで計算します（現在 ' + total + '枚）' };
-    const unknown = cards.filter(c => !hasCardData(c)).length;
-    if (unknown > 0) return { reason: 'カード情報の取得後に計算します（未取得 ' + unknown + '枚）' };
-
+// カードをシミュレーション用に分類する（色はまだ付けない。乱数の種を色に左右されないようにするため）
+function buildManaSimDescs(cards) {
     const descs = cards.map(c => {
         const d = classifyForManaSim(c);
         d.basic = /basic/i.test(String(createSafeCardObject(c).typeLine || ''));
@@ -70,6 +64,36 @@ function getManaSimResultFor(commander, deck) {
         const hit = landDescs.filter(l => d.landType === 'basic' ? l.basic : l.types.includes(d.landType)).length;
         d.perLand = landDescs.length > 0 ? d.perLand * hit / landDescs.length : 0;
     });
+    return descs;
+}
+
+// 初手 hand から turns ターン進めた様子（「ターン別の出せるマナ」と同じ進め方で1回だけ回す）。
+// 山札は初手以外のカードを無作為に並べる。戻り値: ターンごとの出来事（simulateManaGames の trace.turns）
+function simulateOpeningPlay(commander, deck, hand, turns) {
+    const inHand = new Set(hand.map(c => c.uid));
+    const rest = (deck || []).filter(c => !inHand.has(c.uid));
+    for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    const cards = hand.concat(rest);
+    const descs = buildManaSimDescs(cards);
+    cards.forEach((c, i) => { descs[i].colors = manaColorMaskOf(c); });
+    const requirement = commander && hasCardData(commander) ? commanderCastRequirement(commander) : null;
+    const trace = { order: cards.map((c, i) => i) };
+    simulateManaGames(descs, 1, turns, Math.random, requirement, false, trace);
+    return trace.turns;
+}
+
+// 指定したデッキ（統率者と、それ以外のカード）での結果を返す
+function getManaSimResultFor(commander, deck) {
+    const cards = deck || [];
+    const total = (commander ? 1 : 0) + cards.length;
+    if (total !== 100) return { reason: '100枚のデッキで計算します（現在 ' + total + '枚）' };
+    const unknown = cards.filter(c => !hasCardData(c)).length;
+    if (unknown > 0) return { reason: 'カード情報の取得後に計算します（未取得 ' + unknown + '枚）' };
+
+    const descs = buildManaSimDescs(cards);
     // 乱数の種はカードの分類だけから作る（色や統率者を足しても、出せるマナの値が変わらないように）
     const signature = descs.map(d => JSON.stringify(d)).sort().join(';');
     // 統率者のカード情報が無いときは、唱えられるターンは出さない

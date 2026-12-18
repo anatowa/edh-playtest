@@ -200,12 +200,24 @@ function parseDrawInfo(text, hasX) {
 const MANA_SIM_NUMBERS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const MANA_SIM_LAND_TYPES = ['plains', 'island', 'swamp', 'mountain', 'forest'];
 
+// 基本土地の名前（日本語・英語）と、その基本土地タイプ
+const MANA_SIM_BASIC_NAME_TYPES = { '平地': 'plains', '島': 'island', '沼': 'swamp', '山': 'mountain', '森': 'forest',
+    plains: 'plains', island: 'island', swamp: 'swamp', mountain: 'mountain', forest: 'forest' };
+// 小文字にしたタイプ行。基本土地なのに土地タイプが書かれていない（カード情報が仮のまま 'Basic Land' だけの）ときは、
+// 名前から土地タイプを補う（補わないと、島をコントロールしていればアンタップで出る土地などを、常にタップインと数えてしまう）
+function manaSimTypeLine(c) {
+    const type = String(c.typeLine || '').toLowerCase();
+    if (!/\bbasic\b/.test(type) || /plains|island|swamp|mountain|forest/.test(type)) return type;
+    const tp = MANA_SIM_BASIC_NAME_TYPES[String(c.name || '').trim().toLowerCase()];
+    return tp ? type + ' — ' + tp : type;
+}
+
 // カード1枚を、シミュレーション用の役割に分類する
 // kind: 'land' 土地 / 'source' マナを出すパーマネント / 'boost' 土地のマナを増やすパーマネント / 'fetch' 土地を戦場に出すカード /
 //       'extra' 追加の土地プレイ / 'draw' カードを引く / 'other'
 function classifyForManaSim(card) {
     const c = createSafeCardObject(card);
-    const type = String(c.typeLine || '').toLowerCase();
+    const type = manaSimTypeLine(c);
     const rawText = String(c.oracleText || '').toLowerCase();
     const produced = Array.isArray(c.producedMana) ? c.producedMana : [];
     const cost = Math.max(0, Math.floor(Number(c.cmc) || 0));
@@ -424,7 +436,7 @@ const MANA_SIM_ANY_COLOR = 31;
 // 色の決まらない土地（フェッチランド、基本土地タイプを選ぶ土地など）は、好きな色を出せるものとして扱う
 function manaColorMaskOf(card) {
     const c = createSafeCardObject(card);
-    const type = String(c.typeLine || '').toLowerCase();
+    const type = manaSimTypeLine(c);
     const text = String(c.oracleText || '').toLowerCase();
     let mask = 0;
     const addColor = (letter) => { const i = MANA_SIM_COLORS.indexOf(String(letter).toUpperCase()); if (i >= 0) mask |= (1 << i); };
@@ -490,8 +502,10 @@ function simulateManaByTurn(descs, trials, turns, random) {
 // 各色（W U B R G）を出せるアンタップ状態のマナの数の平均（colorAverages[色][ターン]）も返す。
 // 色の追跡は乱数を使わないので、averages は変わらない。
 // 統率者を唱えられるのは、マナ加速を唱える前（土地を置いた後）か、唱えた後に残ったマナがマナ総量以上で、
-// アンタップ状態のマナ源の色で色マナを払えるとき（マナ加速に使ったマナで統率者も唱えた、とは数えない）
-function simulateManaGames(descs, trials, turns, random, commander, trackColors) {
+// アンタップ状態のマナ源の色で色マナを払えるとき（マナ加速に使ったマナで統率者も唱えた、とは数えない）。
+// trace（{ order }）を渡すと、山札を order の順（先頭7枚が初手。マリガンしない）に並べて1回だけ回し、
+// ターンごとの出来事を trace.turns に書く（初手から数ターンを進めて見せるため）。trace が無いときの動きは変わらない
+function simulateManaGames(descs, trials, turns, random, commander, trackColors, trace) {
     const n = descs.length;
     const totals = new Array(turns).fill(0);
     const lib = new Array(n);
@@ -503,6 +517,7 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
     const colorTotals = MANA_SIM_COLORS.map(() => new Array(turns).fill(0));
 
     const shuffle = () => {
+        if (trace) { for (let i = 0; i < n; i++) lib[i] = trace.order[i]; return; }
         for (let i = 0; i < n; i++) lib[i] = i;
         for (let i = n - 1; i > 0; i--) {
             const j = Math.floor(random() * (i + 1));
@@ -516,7 +531,7 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
         shuffle();
         let lands = landsInOpening();
         let bottomOne = false;
-        if (lands < 2 || lands > 5) {
+        if (!trace && (lands < 2 || lands > 5)) {
             shuffle();
             lands = landsInOpening();
             if (lands < 2 || lands > 5) { shuffle(); lands = landsInOpening(); bottomOne = true; }
@@ -529,38 +544,55 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
         const topStack = [];    // 山札の上に戻したカード（null は不要なカード）。次に引くときはここから引く
         let libTop = 0;
         let libEnd = n;
+        // trace のときだけ使う: 不要なカードは枚数でしか数えないので、名前は別に持つ（手札の分と、山札の上に戻した分）
+        const otherNames = [];
+        const topNames = [];
+        let log = null;         // 今のターンの出来事（trace のときだけ）
+        const nameOf = (d) => (d && d.name) || '戻した土地';
         const draw = () => {
             let d;
             if (topStack.length > 0) {
                 d = topStack.pop();
-                if (!d) { others++; return; }
+                const name = trace ? topNames.pop() : '';
+                if (log) log.drew.push(name);
+                if (!d) { others++; if (trace) otherNames.push(name); return; }
             } else {
                 if (libTop >= libEnd) return;
                 d = descs[lib[libTop++]];
+                if (log) log.drew.push(nameOf(d));
             }
             if (d.kind === 'land') handLands.push(d);
             else if (d.kind === 'draw') handDraws.push(d);
             else if (d.kind !== 'other') handPlays.push(d);
-            else others++;
+            else { others++; if (trace) otherNames.push(d.name); }
         };
         // 手札から k 枚を手放す。不要なカード → 引くカード → マナを伸ばすカード → 土地 の順に選ぶ
         const shed = (k) => {
             let shedOthers = 0;
             for (let i = 0; i < k; i++) {
-                if (others > 0) { others--; shedOthers++; }
-                else if (handDraws.length > 0) handDraws.pop();
-                else if (handPlays.length > 0) handPlays.pop();
-                else if (handLands.length > 0) handLands.pop();
+                let gone = null;
+                if (others > 0) { others--; shedOthers++; if (trace) gone = otherNames.pop(); }
+                else if (handDraws.length > 0) gone = handDraws.pop();
+                else if (handPlays.length > 0) gone = handPlays.pop();
+                else if (handLands.length > 0) gone = handLands.pop();
+                if (log && gone) log.discarded.push(typeof gone === 'string' ? gone : nameOf(gone));
             }
             return shedOthers;
         };
         // 手札から k 枚を山札の上に戻す（手放す順は shed と同じ）
         const putBack = (k) => {
             for (let i = 0; i < k; i++) {
-                if (others > 0) { others--; topStack.push(null); }
-                else if (handDraws.length > 0) topStack.push(handDraws.pop());
-                else if (handPlays.length > 0) topStack.push(handPlays.pop());
-                else if (handLands.length > 0) topStack.push(handLands.pop());
+                let back = null;
+                if (others > 0) { others--; topStack.push(null); if (trace) back = otherNames.pop(); }
+                else if (handDraws.length > 0) { back = handDraws.pop(); topStack.push(back); }
+                else if (handPlays.length > 0) { back = handPlays.pop(); topStack.push(back); }
+                else if (handLands.length > 0) { back = handLands.pop(); topStack.push(back); }
+                else continue;
+                if (trace) {
+                    const name = typeof back === 'string' ? back : nameOf(back);
+                    topNames.push(name);
+                    if (log) log.putBack.push(name);
+                }
             }
         };
         for (let i = 0; i < 7; i++) draw();
@@ -654,7 +686,12 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
             return null;
         };
 
+        if (trace) trace.turns = [];
         for (let turn = 0; turn < turns; turn++) {
+            if (trace) {
+                log = { turn: turn + 1, drew: [], lands: [], fetched: [], casts: [], putBack: [], discarded: [], commander: '', mana: 0, hand: [] };
+                trace.turns.push(log);
+            }
             ready += pending;
             pending = 0;
             readyLands += pendingLands;
@@ -668,8 +705,11 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
             produced = pool;
             let landDrops = 1 + extraDrops;
             let checkedBeforePlays = false;
-            const tryCast = () => {
-                if (commander && castTurn < 0 && pool >= commander.cmc && canPayColoredPips(commander.pips, readyLandUnits.concat(readySrcUnits))) castTurn = turn;
+            const tryCast = (when) => {
+                if (commander && castTurn < 0 && pool >= commander.cmc && canPayColoredPips(commander.pips, readyLandUnits.concat(readySrcUnits))) {
+                    castTurn = turn;
+                    if (log) log.commander = when;
+                }
             };
 
             let progress = true;
@@ -708,12 +748,13 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
                     }
                     const land = handLands.splice(pick, 1)[0];
                     landDrops--;
+                    if (log) log.lands.push({ name: nameOf(land), tapped: entersTapped(land) });
                     enterLand(land, false);
                     progress = true;
                 }
 
                 // 土地を置いた後、マナ加速を唱える前に統率者を唱えられるか
-                if (!checkedBeforePlays) { checkedBeforePlays = true; tryCast(); }
+                if (!checkedBeforePlays) { checkedBeforePlays = true; tryCast('before'); }
 
                 // マナを伸ばすカードを、払える範囲で効率の良い順に唱える
                 let bestIdx = -1, bestScore = -1;
@@ -735,6 +776,7 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
                 }
                 if (bestIdx >= 0) {
                     const p = handPlays.splice(bestIdx, 1)[0];
+                    if (log) log.casts.push(nameOf(p));
                     pool -= p.cost;
                     if (p.kind === 'source') {
                         if (p.delayed) pending += p.mana;
@@ -750,16 +792,17 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
                     } else if (p.kind === 'fetch') {
                         if (p.sacLands > 0) loseLands(p.sacLands);
                         // 山札を切り直すので、上に戻してあった不要なカードは混ざって無くなる
-                        for (let k = topStack.length - 1; k >= 0; k--) if (!topStack[k]) topStack.splice(k, 1);
+                        for (let k = topStack.length - 1; k >= 0; k--) if (!topStack[k]) { topStack.splice(k, 1); if (trace) topNames.splice(k, 1); }
                         for (let k = 0; k < p.count; k++) {
                             const d = takeLand(p);
                             if (!d) break;
+                            if (log) log.fetched.push(nameOf(d));
                             enterLand(d, p.landTapped);
                         }
                         // 「もう1枚は手札に」（耕作など）
                         for (let k = 0; k < p.toHand; k++) {
                             const d = takeLand(p);
-                            if (d) handLands.push(d);
+                            if (d) { handLands.push(d); if (log) log.fetched.push(nameOf(d) + '（手札へ）'); }
                         }
                     }
                     progress = true;
@@ -780,6 +823,7 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
                 }
                 if (drawIdx >= 0) {
                     const p = handDraws.splice(drawIdx, 1)[0];
+                    if (log) log.casts.push(nameOf(p));
                     const cards = p.draw < 0 ? Math.floor(pool - p.cost) : p.draw;
                     pool = p.draw < 0 ? 0 : pool - p.cost + (p.refund || 0);
                     for (let k = 0; k < cards; k++) draw();
@@ -796,7 +840,12 @@ function simulateManaGames(descs, trials, turns, random, commander, trackColors)
             if (handSize > 7) shed(handSize - 7);
             totals[turn] += produced;
             // マナ加速やカードを引く呪文を唱えた後の残りで唱えられるか
-            tryCast();
+            tryCast('after');
+            if (log) {
+                log.mana = produced;
+                log.field = landCount;
+                log.hand = handLands.concat(handPlays, handDraws).map(nameOf).concat(otherNames);
+            }
             if (trackColors) {
                 const units = readyLandUnits.concat(readySrcUnits);
                 for (let ci = 0; ci < MANA_SIM_COLORS.length; ci++) {

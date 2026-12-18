@@ -247,6 +247,23 @@ header {
 .keep-arrow { color: var(--muted); }
 .keep-note { font-size: 10.5px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
 @media (max-width: 760px) { .keep-body { grid-template-columns: minmax(0, 1fr); } .keep-arrow { display: none; } }
+/* この手札で進めてみる: ターンごとに1行。統率者を唱えられるターンは色を付ける */
+#openingHandModal .modal-card { overflow-y: auto; }
+.oplay-panel { border-top: 1px solid var(--border); background: var(--surface-2); padding: 8px 16px 12px; font-size: 12px; flex: none; }
+.oplay-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.oplay-head .secondary-btn { padding: 3px 10px; font-size: 12px; }
+.oplay-head .secondary-btn.active { border-color: var(--accent); color: var(--accent-strong); }
+.oplay-head select { width: auto; flex: none; font-size: 12px; padding: 3px 4px; }
+.oplay-rows { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; }
+.oplay-row { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }
+.oplay-row.cast { border-color: rgba(226, 184, 77, 0.6); }
+.oplay-turn { flex: none; width: 24px; color: #fff; }
+.oplay-mana { flex: none; width: 40px; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.oplay-parts { display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; }
+.oplay-part i { font-style: normal; color: var(--muted); font-size: 10.5px; margin-right: 5px; }
+.oplay-card { display: inline-block; padding: 0 5px; margin: 1px 3px 1px 0; border-radius: 3px; background: var(--surface-2); border: 1px solid var(--border); }
+.oplay-card small { color: var(--warn); font-size: 10px; margin-left: 4px; }
+.oplay-cmd { color: #e2b84d; font-weight: 700; }
 .keep-line { margin-top: 4px; }
 .keep-line-sub { color: var(--muted); font-size: 10.5px; margin-left: 8px; }
 .keep-line-btn { font: inherit; font-size: 10.5px; margin-left: 8px; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }

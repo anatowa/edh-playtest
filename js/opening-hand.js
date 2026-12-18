@@ -169,6 +169,7 @@ function renderOpeningHand() {
         info.innerText = '統率者を除く' + (masterDeck || []).length + '枚からランダムに' + openingHandCards.length + '枚 ／ 土地 ' + lands + '枚・土地以外 ' + (openingHandCards.length - lands) + '枚';
     }
     renderKeepPanel();
+    renderOpeningPlay();
     // 見出しの文言を入れ終えてから測る（先に測ると見出しの高さが変わってずれる）
     positionOpeningHandRedrawButton();
 }
@@ -292,4 +293,66 @@ function renderKeepPanel() {
         '<div class="keep-chances"><div class="keep-chances-title">条件を満たす手札になる確率（その回までに）</div><div class="keep-steps">' + chanceHtml + '</div>' +
         '<div class="keep-note">条件を満たさなければマリガンする場合です。統率者戦のマリガンは最初の1回が無料で、その後は毎回7枚引き直し、2回目は1枚、3回目は2枚を山札の下に置きます（置くカードは条件に合うように選ぶ）。' +
         (colorsTaken ? '色の条件は、手札の土地（土地枠のカード）が出せる色で見ます。土地の色の組み合わせが多いデッキは、2万回の試行で求めた値です' : '') + '</div></div></div>';
+}
+
+// -------------------------------------------------------------------------
+// この手札で数ターン進めてみる（「ターン別の出せるマナ」と同じ進め方で、1回だけ回す）
+// -------------------------------------------------------------------------
+const OPENING_PLAY_TURN_CHOICES = [3, 5, 7];
+let openingPlayOn = false;
+let openingPlayTurns = 5;
+
+function toggleOpeningPlay() {
+    openingPlayOn = !openingPlayOn;
+    renderOpeningPlay();
+}
+
+function setOpeningPlayTurns(value) {
+    openingPlayTurns = parseInt(value, 10) || 5;
+    renderOpeningPlay();
+}
+
+// 山札の並びだけを変えて、同じ手札でもう一度進める
+function rerunOpeningPlay() {
+    renderOpeningPlay();
+}
+
+function renderOpeningPlay() {
+    const box = document.getElementById('openingPlayPanel');
+    if (!box || !isModalOpen('openingHandModal')) return;
+    const head = '<div class="oplay-head"><button type="button" class="secondary-btn' + (openingPlayOn ? ' active' : '') + '" onclick="toggleOpeningPlay()" aria-expanded="' + openingPlayOn + '">' +
+        (openingPlayOn ? '▼' : '▶') + ' この手札で進めてみる</button>';
+    if (!openingPlayOn) {
+        box.innerHTML = head + '<span class="keep-muted">土地を置き、マナ加速を優先して唱えた場合に、ターンごとに何が起きるかを見られます</span></div>';
+        return;
+    }
+    const sim = getManaSimResult();
+    if (sim.reason) {
+        box.innerHTML = head + '<span class="keep-muted">' + escapeHtml(sim.reason) + '</span></div>';
+        return;
+    }
+    const turns = simulateOpeningPlay(masterCommander, masterDeck || [], openingHandCards || [], openingPlayTurns);
+    // カード名に「、」を含むものがあるので、区切りは文字でなく枠で示す
+    const names = (list) => list.map(n => '<span class="oplay-card">' + escapeHtml(n) + '</span>').join('');
+    const part = (label, html, cls) => '<span class="oplay-part' + (cls ? ' ' + cls : '') + '"><i>' + label + '</i>' + html + '</span>';
+    const rows = turns.map(t => {
+        const parts = [];
+        if (t.drew.length) parts.push(part('引いた', names(t.drew)));
+        if (t.lands.length) parts.push(part('土地', t.lands.map(l => '<span class="oplay-card">' + escapeHtml(l.name) + (l.tapped ? '<small>タップイン</small>' : '') + '</span>').join('')));
+        if (t.fetched.length) parts.push(part('土地を出した', names(t.fetched)));
+        if (t.casts.length) parts.push(part('唱えた', names(t.casts)));
+        if (!t.lands.length && !t.casts.length) parts.push(part('', '<span class="keep-muted">何もしない</span>'));
+        if (t.putBack.length) parts.push(part('上に戻した', names(t.putBack)));
+        if (t.discarded.length) parts.push(part('捨てた', names(t.discarded)));
+        return '<div class="oplay-row' + (t.commander ? ' cast' : '') + '" title="ターン終了時の手札（' + t.hand.length + '枚）: ' + escapeHtml(t.hand.join(' ／ ')) + '">' +
+            '<b class="oplay-turn">' + t.turn + 'T</b>' +
+            '<span class="oplay-mana" title="このターンに出せたマナ">⚡' + Math.round(t.mana * 10) / 10 + '</span>' +
+            '<div class="oplay-parts">' + parts.join('') + (t.commander ? '<span class="oplay-cmd">👑 統率者を唱えられる</span>' : '') + '</div></div>';
+    }).join('');
+    const turnSelect = '<select onchange="setOpeningPlayTurns(this.value)" aria-label="進めるターン数">' +
+        OPENING_PLAY_TURN_CHOICES.map(n => '<option value="' + n + '"' + (n === openingPlayTurns ? ' selected' : '') + '>' + n + 'ターン</option>').join('') + '</select>';
+    box.innerHTML = head + turnSelect +
+        '<button type="button" class="secondary-btn" onclick="rerunOpeningPlay()" title="同じ手札のまま、山札の並びだけを変えてもう一度進める">🔀 山札を混ぜ直す</button></div>' +
+        '<div class="oplay-rows">' + rows + '</div>' +
+        '<div class="keep-note">「ターン別の出せるマナ」と同じ進め方です（毎ターン1枚引く、土地を置く、マナ加速を優先して唱え、余ったマナでカードを引く。統率者は唱えられるかだけを見て、唱えたことにはしない）。山札は初手以外を無作為に並べています。行にカーソルを乗せると、そのターンの終わりの手札が出ます</div>';
 }

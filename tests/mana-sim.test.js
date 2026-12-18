@@ -266,3 +266,14 @@ test('無色: {C} を含む統率者は、無色マナを出せるマナ源が�
     assert.equal(with_.colorAverages[ci][2], 3);
     assert.equal(without.colorAverages[ci][2], 0);
 });
+
+test('基本土地のタイプ行が仮のまま（土地タイプなし）でも、名前から土地タイプを補う', () => {
+    const { classifyForManaSim, manaColorMaskOf } = app('classifyForManaSim', 'manaColorMaskOf');
+    const island = classifyForManaSim({ name: '島', typeLine: 'Basic Land', isLand: true });
+    assert.equal(island.typeMask, 2);
+    assert.equal(island.mana, 1);
+    assert.equal(manaColorMaskOf({ name: 'Mountain', typeLine: 'Basic Land', isLand: true }), 8);
+    // 基本土地でないカードや、土地タイプが書いてあるカードはそのまま
+    assert.equal(classifyForManaSim({ name: '島', typeLine: 'Land', isLand: true }).typeMask, 0);
+    assert.equal(classifyForManaSim({ name: '森', typeLine: 'Basic Land — Forest', isLand: true }).typeMask, 16);
+});
