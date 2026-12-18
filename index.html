@@ -18,6 +18,7 @@
         </div>
         <div class="tab-buttons">
             <button class="tab-btn active" id="tabBuilder">🧱 デッキ構築・一覧</button>
+            <button class="tab-btn compare" id="deckCompareTabBtn" onclick="openDeckCompare()" disabled title="保存してあるデッキを並べて比較します">⚖️ デッキ比較</button>
             <button class="tab-btn" id="tabPlay">🎴 一人回し (テストプレイ)</button>
             <button class="tab-btn" id="tabPrice">💴 価格調査</button>
         </div>
@@ -104,7 +105,7 @@
                     <div class="deck-total">
                         総枚数 <span id="totalDeckCount">0</span>
                     </div>
-                    <button class="deck-rule-warn" id="deckRuleWarn" hidden onclick="toggleRuleIssueFilter()" title="統率者の固有色から外れているカードや、同じ名前で2枚以上入っているカードがあります。クリックでそのカードだけ表示"></button>
+                    <button class="deck-rule-warn" id="deckRuleWarn" hidden onclick="toggleRuleIssueFilter()" title="禁止カード、統率者の固有色から外れているカード、同じ名前で2枚以上入っているカードがあります。クリックでそのカードだけ表示"></button>
                     <div class="badge-row">
                         <div class="stat-badge active" id="badge-all" onclick="filterCardType('all')">すべて <span id="statAll">0</span></div>
                         <div class="stat-badge" id="badge-land" onclick="filterCardType('land')">土地 <span id="statLand">0</span></div>
@@ -132,8 +133,8 @@
                         <button class="color-filter-btn" data-color="C" onclick="filterByColor('C')" title="色マナを含まないカード（土地を除く）"><i class="ms ms-c ms-cost"></i></button>
                     </span>
                     <span class="stat-badge active" id="deckCmcChip" hidden onclick="filterByCmc(currentCmcFilter)" title="マナカーブの棒で絞り込み中。クリックで解除"></span>
+                    <button class="filter-clear-btn" id="deckFilterClearBtn" hidden onclick="clearDeckFilters()" title="枠・種別・カード名・色・マナ総量などの絞り込みをすべて解除して、全部のカードを表示します">✕ 絞り込みを解除</button>
                     <span class="deck-tools-spacer"></span>
-                    <button class="secondary-btn" id="deckFilterClearBtn" hidden onclick="clearDeckFilters()">✕ 絞り込みを解除</button>
                     <span class="view-mode-group" title="メインデッキの見せ方">
                         <button class="view-mode-btn active" data-mode="grid" onclick="setDeckViewMode('grid')" title="カード画像を並べる">▦ 画像</button>
                         <button class="view-mode-btn" data-mode="list" onclick="setDeckViewMode('list')" title="名前とマナ・コストだけを並べて、デッキ全体を一度に見る">☰ リスト</button>
@@ -339,7 +340,7 @@
                                 <span id="handOverNote" class="hand-over-note" hidden></span>
                                 <button class="head-btn" id="shortcutHelpBtn" onclick="toggleShortcutHelp()" title="キーボードで操作できるキーの一覧">⌨ キー操作 <kbd>?</kbd></button>
                             </span>
-                            <span class="hint">ダブルクリックで戦場へ ／ ドラッグで戦場・墓地・追放へ ／ クリックで拡大</span>
+                            <span class="hint">ダブルクリックで戦場へ ／ ドラッグで戦場・墓地・追放へ ／ カーソルを置くと拡大</span>
                         </div>
                         <div class="hand-zone" id="playHandZone" data-empty="手札はありません"></div>
                     </div>
@@ -626,6 +627,62 @@
         </div>
     </div>
 
+    <!-- デッキの比較モーダル -->
+    <div class="modal-overlay" id="deckCompareModal" onclick="if (event.target === this) closeDeckCompare()">
+        <div class="modal-card lg tall deck-compare">
+            <div class="modal-head">
+                <div>
+                    <b>⚖️ デッキの比較</b>
+                    <div class="sub" id="deckCompareSub"></div>
+                </div>
+                <div class="head-actions">
+                    <button class="secondary-btn accent" onclick="closeDeckCompare()">閉じる</button>
+                </div>
+            </div>
+            <div class="cmp-bar">
+                <div class="cmp-picker" id="deckComparePicker" title="クリックで比較に加える・外す"></div>
+                <div class="cmp-odds-controls" title="引ける確率の出し方（全デッキ共通）">
+                    <span class="filter-label">引ける確率</span>
+                    <span class="odds-by-group" id="deckCompareOddsBy">
+                        <button type="button" class="odds-by-btn active" data-by="role" onclick="setDeckCompareOddsBy('role')" title="役割の枠（土地・マナ加速・ドローなど）で分ける">枠ごと</button>
+                        <button type="button" class="odds-by-btn" data-by="type" onclick="setDeckCompareOddsBy('type')" title="カードの種別（クリーチャー・インスタントなど）で分ける">種別ごと</button>
+                    </span>
+                    <select id="deckCompareOddsAtLeast" class="odds-select" onchange="setDeckCompareOddsAtLeast(this.value)" title="何枚以上引けている確率を出すか">
+                        <option value="1">1枚以上</option><option value="2">2枚以上</option><option value="3">3枚以上</option>
+                    </select>
+                    <select id="deckCompareOddsTurn" class="odds-select" onchange="setDeckCompareOddsTurn(this.value)" title="比較表に出す引ける確率を、何ターン目までで数えるか">
+                        <option value="0">初手</option><option value="2">2Tまで</option><option value="3">3Tまで</option><option value="4">4Tまで</option><option value="6">6Tまで</option><option value="8">8Tまで</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-body cmp-body">
+                <span class="status-text" id="deckCompareEmpty" hidden>上のボタンから、比較するデッキを選んでください。</span>
+                <div class="cmp-main" id="deckCompareBody">
+                    <div class="cmp-decks" id="deckCompareDecks"></div>
+                    <div class="cmp-charts">
+                        <div class="analysis-panel cmp-chart">
+                            <div class="analysis-title"><span title="初手7枚から20ターン目まで、土地を置きマナ加速を最優先で唱えた場合に、各ターンで出せるマナの平均です">⚡ ターン別の出せるマナ</span>
+                                <button type="button" class="info-btn" onclick="openManaSimInfo()" title="前提条件と補足を見る" aria-label="前提条件と補足を見る">?</button></div>
+                            <div id="deckCompareSimChart"></div>
+                        </div>
+                        <div class="analysis-panel cmp-chart">
+                            <div class="analysis-title"><span>📈 マナカーブ（土地除く）</span></div>
+                            <div id="deckCompareCurveChart"></div>
+                        </div>
+                    </div>
+                    <div class="analysis-panel">
+                        <div class="analysis-title"><span>📋 項目ごとの比較</span><span><b class="cmp-key best">緑</b> いちばん良い ／ <b class="cmp-key worst">赤</b> いちばん悪い（3つ以上のとき） ／ 枠は推奨の範囲に入っているか</span></div>
+                        <div class="cmp-table-wrap"><table class="cmp-table" id="deckCompareTable"></table></div>
+                    </div>
+                    <details class="cmp-details">
+                        <summary>デッキごとに詳しく見る（枠の棒グラフ・ターンごとの引ける確率・マナカーブ）</summary>
+                        <div class="cmp-grid" id="deckCompareGrid"></div>
+                    </details>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 墓地・追放領域の一覧モーダル -->
     <div class="modal-overlay" id="deckLibraryModal" onclick="if (event.target === this) closeDeckLibrary()">
         <div class="modal-card lg deck-library">
@@ -636,6 +693,7 @@
                 </div>
                 <div class="head-actions">
                     <input type="text" id="deckLibraryFilter" placeholder="デッキ名・統率者名で絞り込み" oninput="renderDeckLibrary()">
+                    <button class="secondary-btn" onclick="openDeckCompare()" title="デッキを並べて比較">⚖️ デッキを比較</button>
                     <button class="secondary-btn" onclick="createNewDeckFromLibrary()">➕ 新規デッキ</button>
                     <button class="secondary-btn accent" onclick="closeDeckLibrary()">閉じる</button>
                 </div>
@@ -701,14 +759,15 @@
 
     <!-- スワップモーダル -->
     <div class="modal-overlay" id="swapModal">
-        <div class="modal-card md">
+        <div class="modal-card md swap-modal">
             <div class="modal-head">
                 <div>
-                    <b>🔄 メインデッキのカードと入れ替え</b>
-                    <div class="sub">入れ替えたいメインデッキのカードを選択してください</div>
+                    <b id="swapModalTitle">🔄 メインデッキのカードと入れ替え</b>
+                    <div class="sub">外すメインデッキのカードを選ぶと、入れ替えた後の変化が出ます</div>
                 </div>
                 <button class="icon-btn" onclick="closeSwapModal()" title="閉じる">✕</button>
             </div>
+            <div class="swap-preview" id="swapPreview"></div>
             <div class="modal-body list" id="swapCardListContainer"></div>
         </div>
     </div>
@@ -737,7 +796,6 @@
                     <div id="openingHandInfo" class="sub"></div>
                 </div>
                 <div class="head-actions">
-                    <button class="secondary-btn gold" onclick="openHandSimulation()" title="初手7枚を100万回引いて、カード種別ごとの割合を集計します">📊 100万回検証</button>
                     <button class="secondary-btn" id="openingHandCloseBtn" onclick="closeOpeningHand()">閉じる</button>
                 </div>
             </div>
@@ -746,22 +804,6 @@
                 <div id="openingHandGrid"></div>
             </div>
             <div id="openingHandCaption" class="hint"></div>
-        </div>
-    </div>
-
-    <!-- 初手7枚の検証（100万回シミュレーション）モーダル -->
-    <div class="modal-overlay" id="handSimModal">
-        <div class="modal-card md" style="width:min(760px, 94vw); max-height:92vh;">
-            <div class="modal-head">
-                <div>
-                    <b>📊 初手7枚の検証</b>
-                    <div id="handSimInfo" class="sub"></div>
-                </div>
-                <div class="head-actions">
-                    <button class="secondary-btn" onclick="closeHandSimulation()">閉じる</button>
-                </div>
-            </div>
-            <div class="modal-body" id="handSimBody"></div>
         </div>
     </div>
 
@@ -822,6 +864,7 @@
     <script src="js/opening-hand.js"></script>
     <script src="js/mana-sim.js"></script>
     <script src="js/mana-sim-ui.js"></script>
+    <script src="js/deck-compare.js"></script>
     <script src="js/play.js"></script>
     <script src="js/play-modals.js"></script>
     <script src="js/play-board.js"></script>

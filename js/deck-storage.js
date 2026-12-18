@@ -67,7 +67,8 @@ function saveDecksToStorage() {
                 oracleText: fetched ? (c.oracleText || '') : prev.oracleText,
                 cmc: hasData ? c.cmc : prev.cmc,
                 isLand: hasData ? c.isLand : prev.isLand,
-                producedMana: Array.isArray(c.producedMana) ? [...c.producedMana] : prev.producedMana
+                producedMana: Array.isArray(c.producedMana) ? [...c.producedMana] : prev.producedMana,
+                commanderLegality: c.commanderLegality || prev.commanderLegality || ''
             };
         };
 
@@ -89,6 +90,7 @@ function updateDeckSelectorOptions(selectId = currentDeckId) {
         if (id === selectId) opt.selected = true;
         selector.appendChild(opt);
     }
+    updateDeckCompareButton();
 }
 
 function loadCurrentDeckIntoTextarea() {
@@ -152,8 +154,7 @@ function renderDeckLibrary() {
         shown++;
         const tile = document.createElement('button');
         tile.className = 'deck-tile' + (id === currentDeckId ? ' current' : '');
-        const colorsHtml = info.colors === null ? '' :
-            (info.colors.length ? info.colors : ['C']).map(c => '<i class="ms ms-' + c.toLowerCase() + ' ms-cost"></i>').join('');
+        const colorsHtml = colorIdentityIconsHtml(info.colors);
         tile.innerHTML = '<span class="deck-tile-art">' +
             (info.imageUrl ? '<img src="' + escapeHtml(info.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</span>' +
             '<span class="deck-tile-body">' +

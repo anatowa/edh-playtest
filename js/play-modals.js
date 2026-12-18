@@ -72,14 +72,9 @@ function renderZoneModal() {
 
 // 開いている領域のカードを、別の場所へ動かす
 function moveZoneCard(uid, to) {
-    const list = zoneModalKey === 'exile' ? exile : graveyard;
-    const idx = (list || []).findIndex(c => c && String(c.uid) === String(uid));
-    if (idx === -1) return;
-    const safeC = createSafeCardObject(list.splice(idx, 1)[0]);
-    safeC.tapped = false;
-    safeC.isFlipped = false;
-    safeC.counters = 0;
-    safeC.attachedToUid = null;
+    const card = takeCardByUid(zoneModalKey === 'exile' ? exile : graveyard, uid);
+    if (!card) return;
+    const safeC = resetCardState(card);
     if (to === 'hand') hand.push(safeC);
     else if (to === 'battlefield') battlefield.push(safeC);
     else if (to === 'graveyard') graveyard.push(safeC);
@@ -124,32 +119,19 @@ function shuffleLibrary() {
 }
 
 function searchTakeToHand(uid) {
-    const idx = library.findIndex(c => c && typeof c === 'object' && String(c.uid) === String(uid));
-    if (idx !== -1) {
-        const card = library.splice(idx, 1)[0];
-        if (card) { 
-            let safeC = createSafeCardObject(card);
-            safeC.tapped = false; 
-            safeC.isFlipped = false;
-            hand.push(safeC); 
-        }
-        renderSearchGrid();
-    }
+    const card = takeCardByUid(library, uid);
+    if (!card) return;
+    hand.push(resetCardState(card));
+    renderSearchGrid();
 }
 
 function searchTakeToBattlefield(uid, isLand) {
-    const idx = library.findIndex(c => c && typeof c === 'object' && String(c.uid) === String(uid));
-    if (idx !== -1) {
-        const card = library.splice(idx, 1)[0];
-        if (card) { 
-            let safeC = createSafeCardObject(card);
-            safeC.tapped = false; 
-            safeC.isFlipped = false;
-            safeC.isLand = isLand; 
-            battlefield.push(safeC); 
-        }
-        renderSearchGrid();
-    }
+    const card = takeCardByUid(library, uid);
+    if (!card) return;
+    const safeC = resetCardState(card);
+    safeC.isLand = isLand;
+    battlefield.push(safeC);
+    renderSearchGrid();
 }
 
 function renderSearchGrid() {
@@ -538,100 +520,46 @@ function peekReorder(idx, dir) {
     renderPeekModal();
 }
 
-function peekMoveToExile(idx) {
+// 見ているカードの1枚を別の場所へ動かす。place は置く処理、done はトーストの文言
+function movePeekCard(idx, place, done) {
     const removed = topPeekCards.splice(idx, 1)[0];
     if (removed) {
-        removed.tapped = false;
-        removed.isFlipped = false;
-        exile.push(createSafeCardObject(removed));
-        showToast("「" + removed.name + "」を追放しました");
+        const safeC = resetCardState(removed);
+        place(safeC);
+        showToast("「" + safeC.name + "」を" + done);
     }
     renderPeekModal();
 }
 
-function peekMoveToBattlefield(idx) {
-    const removed = topPeekCards.splice(idx, 1)[0];
-    if (removed) {
-        const safeC = createSafeCardObject(removed);
-        safeC.tapped = false;
-        safeC.isFlipped = false;
-        battlefield.push(safeC);
-        showToast("「" + removed.name + "」を戦場に出しました");
-    }
-    renderPeekModal();
-}
+function peekMoveToExile(idx) { movePeekCard(idx, c => exile.push(c), '追放しました'); }
+function peekMoveToBattlefield(idx) { movePeekCard(idx, c => battlefield.push(c), '戦場に出しました'); }
+function peekMoveToHand(idx) { movePeekCard(idx, c => hand.push(c), '手札に加えました'); }
+function peekMoveToGraveyard(idx) { movePeekCard(idx, c => graveyard.push(c), '墓地に送りました'); }
+function peekMoveToTop(idx) { movePeekCard(idx, c => library.push(c), '山札の一番上に置きました'); }
+function peekMoveToBottom(idx) { movePeekCard(idx, c => library.unshift(c), '山札の一番下に送りました'); }
 
-function peekMoveToHand(idx) {
-    const removed = topPeekCards.splice(idx, 1)[0];
-    if (removed) {
-        removed.tapped = false;
-        removed.isFlipped = false;
-        hand.push(createSafeCardObject(removed));
-        showToast("「" + removed.name + "」を手札に加えました");
-    }
-    renderPeekModal();
-}
-
-function peekMoveToGraveyard(idx) {
-    const removed = topPeekCards.splice(idx, 1)[0];
-    if (removed) {
-        removed.tapped = false;
-        removed.isFlipped = false;
-        graveyard.push(createSafeCardObject(removed));
-        showToast("「" + removed.name + "」を墓地に送りました");
-    }
-    renderPeekModal();
-}
-
-function peekMoveToTop(idx) {
-    const removed = topPeekCards.splice(idx, 1)[0];
-    if (removed) {
-        removed.isFlipped = false;
-        library.push(createSafeCardObject(removed));
-        showToast("「" + removed.name + "」を山札の一番上に置きました");
-    }
-    renderPeekModal();
-}
-
-function peekMoveToBottom(idx) {
-    const removed = topPeekCards.splice(idx, 1)[0];
-    if (removed) {
-        removed.isFlipped = false;
-        library.unshift(createSafeCardObject(removed));
-        showToast("「" + removed.name + "」を山札の一番下に送りました");
-    }
-    renderPeekModal();
+// 見ているカードを、いまの並びのまま山札の上に戻す（左が一番上になるよう、右から積む）
+function returnPeekCardsToTop() {
+    for (let i = topPeekCards.length - 1; i >= 0; i--) library.push(resetCardState(topPeekCards[i]));
+    topPeekCards = [];
 }
 
 function peekAllToTop() {
     const count = topPeekCards.length;
-    for (let i = topPeekCards.length - 1; i >= 0; i--) {
-        const c = createSafeCardObject(topPeekCards[i]);
-        c.isFlipped = false;
-        library.push(c);
-    }
-    topPeekCards = [];
+    returnPeekCardsToTop();
     closePeekModal();
     if (count > 0) showToast("残りの" + count + "枚を山札の上に戻しました");
 }
 
 function peekAllToBottom() {
-    topPeekCards.forEach(c => {
-        const safeC = createSafeCardObject(c);
-        safeC.isFlipped = false;
-        library.unshift(safeC);
-    });
+    topPeekCards.forEach(c => library.unshift(resetCardState(c)));
     topPeekCards = [];
     closePeekModal();
     showToast("残りのカードを山札の下に送りました");
 }
 
 function peekAllShuffle() {
-    topPeekCards.forEach(c => {
-        const safeC = createSafeCardObject(c);
-        safeC.isFlipped = false;
-        library.push(safeC);
-    });
+    topPeekCards.forEach(c => library.push(resetCardState(c)));
     topPeekCards = [];
     shuffleLibrary();
     closePeekModal();
@@ -639,14 +567,7 @@ function peekAllShuffle() {
 }
 
 function closePeekModal() {
-    if (topPeekCards.length > 0) {
-        for (let i = topPeekCards.length - 1; i >= 0; i--) {
-            const c = createSafeCardObject(topPeekCards[i]);
-            c.isFlipped = false;
-            library.push(c);
-        }
-        topPeekCards = [];
-    }
+    returnPeekCardsToTop();
     const modal = document.getElementById('peekModal');
     if (modal) modal.classList.remove('show');
     renderPlayBoard();

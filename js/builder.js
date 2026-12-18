@@ -1,8 +1,13 @@
 // デッキ構築画面。
 // デッキリストの読み込み、カード一覧の表示、絞り込み、役割タグの編集、候補カードとの入れ替え。
 
+// 入れ替えの小窓。外すカードを選ぶと、入れ替えた後の変化を先に見せ、「入れ替える」で実行する
+let swapPreviewTarget = null;
+let swapPreviewSeq = 0;
+
 function openSwapModal(candidateName) {
     currentCandidateToSwap = candidateName;
+    swapPreviewTarget = null;
     const deckInput = document.getElementById('deckInput');
     if (!deckInput) return;
 
@@ -18,31 +23,123 @@ function openSwapModal(candidateName) {
         }
     }
 
+    const title = document.getElementById('swapModalTitle');
+    if (title) title.innerText = '🔄 「' + candidateName + '」と入れ替えるカード';
     const container = document.getElementById('swapCardListContainer');
     if (!container) return;
     container.innerHTML = '';
+    renderSwapPreview();
 
     if (mainCardNames.length === 0) {
         container.innerHTML = '<span class="status-text">メインデッキにカードがありません。</span>';
-        return;
+    } else {
+        // 候補カードと同じ枠（シナジー枠を除く）のカードを先に並べる。入れ替える相手になりやすいため
+        const candidate = (candidateDeck || []).find(c => c.name === candidateName);
+        const keyRoles = candidate && Array.isArray(candidate.roles) ? candidate.roles.filter(r => r !== 'synergy') : [];
+        const cardOf = (name) => (masterDeck || []).find(c => c.name === name) || null;
+        const sharesRole = (name) => { const c = cardOf(name); return !!c && Array.isArray(c.roles) && c.roles.some(r => keyRoles.includes(r)); };
+        const groups = [['同じ枠のカード', mainCardNames.filter(sharesRole)], [keyRoles.length ? 'そのほかのカード' : '', mainCardNames.filter(n => !sharesRole(n))]];
+        groups.forEach(([label, names]) => {
+            if (names.length === 0) return;
+            if (label) {
+                const head = document.createElement('div');
+                head.className = 'swap-group';
+                head.innerText = label + '（' + names.length + '）';
+                container.appendChild(head);
+            }
+            names.forEach(name => {
+                const card = cardOf(name);
+                const roles = card && Array.isArray(card.roles) ? card.roles.filter(r => roleMeta[r]) : [];
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'list-btn swap-item';
+                btn.dataset.name = name;
+                btn.innerHTML = '<b>' + escapeHtml(name) + '</b><span class="swap-roles" title="' + escapeHtml(roles.map(r => archetypeConfig[r] ? archetypeConfig[r].label : r).join('・')) + '">' +
+                    roles.map(r => roleMeta[r].icon).join('') + '</span>';
+                btn.addEventListener('click', () => selectSwapTarget(name));
+                btn.addEventListener('dblclick', () => executeSwap(name));
+                container.appendChild(btn);
+            });
+        });
     }
-
-    mainCardNames.forEach((name) => {
-        let btn = document.createElement('button');
-        btn.className = 'list-btn';
-        btn.innerHTML = '🔄 <b>' + escapeHtml(name) + '</b> と入れ替える';
-        btn.addEventListener('click', () => executeSwap(name));
-        container.appendChild(btn);
-    });
 
     const modal = document.getElementById('swapModal');
     if (modal) modal.classList.add('show');
 }
 
+function selectSwapTarget(name) {
+    swapPreviewTarget = name;
+    document.querySelectorAll('#swapCardListContainer .swap-item').forEach(btn => btn.classList.toggle('active', btn.dataset.name === name));
+    renderSwapPreview();
+}
+
+function confirmSwap() {
+    if (swapPreviewTarget) executeSwap(swapPreviewTarget);
+}
+
+// 入れ替えた後の変化。すぐ計算できるものを先に出し、ターン別の出せるマナは後から足す（計算に少し時間がかかるため）
+function renderSwapPreview() {
+    const box = document.getElementById('swapPreview');
+    if (!box) return;
+    const seq = ++swapPreviewSeq;
+    const candidateName = currentCandidateToSwap;
+    const candidate = (candidateDeck || []).find(c => c.name === candidateName);
+    if (!swapPreviewTarget) {
+        box.innerHTML = '<div class="swap-preview-empty">外すカードを選ぶと、入れ替えた後の変化がここに出ます（ダブルクリックですぐ入れ替え）</div>';
+        return;
+    }
+    const after = swapDeckCard(masterDeck, swapPreviewTarget, candidate);
+    const head = '<div class="swap-preview-head"><span><b>' + escapeHtml(swapPreviewTarget) + '</b> を外して <b>' + escapeHtml(candidateName) + '</b> を入れる</span>' +
+        '<button type="button" class="primary-btn swap-confirm" onclick="confirmSwap()">🔄 入れ替える</button></div>';
+    if (!after) {
+        box.innerHTML = head + '<div class="swap-preview-empty">カードの情報が無いため、変化を計算できません（デッキを適用・分析すると出ます）</div>';
+        return;
+    }
+    const rows = buildSwapPreview(masterCommander, masterDeck, after);
+    const SWAP_TEXT = {
+        percent: (v) => percentText(v), decimal: (v) => v.toFixed(2), decimal1: (v) => v.toFixed(1),
+        turn: (v) => (v ? v + 'ターン目' : MANA_SIM_TURNS + 'T 以降'), count: (v) => String(v)
+    };
+    const rowHtml = (label, before, afterValue, format, better, status) => {
+        const text = SWAP_TEXT[format] || SWAP_TEXT.count;
+        const same = text(before) === text(afterValue);
+        // 「届かない」ターン（0）は、いちばん遅いものとして比べる
+        const value = (v) => (format === 'turn' && !v ? MANA_SIM_TURNS + 1 : v);
+        let cls = '';
+        if (status) cls = status;
+        else if (!same && better) cls = ((value(afterValue) > value(before)) === (better === 'high')) ? 'better' : 'worse';
+        return '<tr><th>' + label + '</th><td>' + text(before) + '</td><td class="arrow">→</td><td class="' + cls + '">' + text(afterValue) + '</td></tr>';
+    };
+    let html = rows.map(r => rowHtml(r.label, r.before, r.after, r.format, r.better, r.status)).join('');
+    if (!rows.some(r => r.format === 'count')) html = '<tr><th colspan="4" class="swap-same">枠の枚数は変わりません</th></tr>' + html;
+    box.innerHTML = head + '<table class="swap-table"><thead><tr><th></th><th>今</th><th></th><th>入れ替え後</th></tr></thead><tbody>' + html +
+        '<tr class="swap-sim"><th colspan="4">ターン別の出せるマナを計算中…</th></tr></tbody></table>';
+
+    setTimeout(() => {
+        if (seq !== swapPreviewSeq) return;
+        const simBefore = getManaSimResult();
+        const simAfter = getManaSimResultFor(masterCommander, after);
+        const simRow = box.querySelector('.swap-sim');
+        if (!simRow) return;
+        if (simBefore.reason || simAfter.reason) {
+            simRow.innerHTML = '<th colspan="4">ターン別の出せるマナ: ' + escapeHtml(simAfter.reason || simBefore.reason) + '</th>';
+            return;
+        }
+        let simHtml = [5, 10].map(tn => rowHtml(tn + 'ターン目の出せるマナ', simBefore.averages[tn - 1], simAfter.averages[tn - 1], 'decimal1', 'high')).join('');
+        if (Array.isArray(simBefore.castBy) && Array.isArray(simAfter.castBy)) {
+            simHtml += rowHtml('👑 統率者を唱えられる <small>半分以上</small>', commanderCastTurn(simBefore.castBy), commanderCastTurn(simAfter.castBy), 'turn', 'low') +
+                rowHtml('👑 4ターン目までに唱えられる', simBefore.castBy[3], simAfter.castBy[3], 'percent', 'high');
+        }
+        simRow.outerHTML = simHtml;
+    }, 30);
+}
+
 function closeSwapModal() {
+    swapPreviewSeq++;
     const modal = document.getElementById('swapModal');
     if (modal) modal.classList.remove('show');
     currentCandidateToSwap = null;
+    swapPreviewTarget = null;
 }
 
 function executeSwap(targetMainName) {
@@ -54,89 +151,12 @@ function executeSwap(targetMainName) {
     const candidateInput = document.getElementById('candidateInput');
     if (!deckInput || !candidateInput) return;
 
-    let mainLines = deckInput.value.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    let candLines = candidateInput.value.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    // メインから外したカードを候補枠へ、候補枠のカードをメインへ、1枚ずつ動かす（1行目は統率者なので対象にしない）
+    let mainText = changeDeckListCount(deckInput.value, targetMainName, -1, true).text;
+    let candText = changeDeckListCount(candidateInput.value, candidateName, -1, false).text;
+    deckInput.value = changeDeckListCount(mainText, candidateName, 1, true).text;
+    candidateInput.value = changeDeckListCount(candText, targetMainName, 1, false).text;
 
-    let foundMainLineIdx = -1;
-    for (let i = 1; i < mainLines.length; i++) {
-        let m = mainLines[i].match(/^(\d+)\s+(.+)$/);
-        let name = m ? m[2].trim() : mainLines[i];
-        if (name.toLowerCase() === targetMainName.toLowerCase()) {
-            foundMainLineIdx = i;
-            break;
-        }
-    }
-
-    if (foundMainLineIdx !== -1) {
-        let lineStr = mainLines[foundMainLineIdx];
-        let m = lineStr.match(/^(\d+)\s+(.+)$/);
-        let count = m ? parseInt(m[1], 10) : 1;
-        if (count > 1) {
-            mainLines[foundMainLineIdx] = (count - 1) + ' ' + targetMainName;
-        } else {
-            mainLines.splice(foundMainLineIdx, 1);
-        }
-    }
-
-    let candIdx = -1;
-    for (let i = 0; i < candLines.length; i++) {
-        let m = candLines[i].match(/^(\d+)\s+(.+)$/);
-        let name = m ? m[2].trim() : candLines[i];
-        if (name.toLowerCase() === candidateName.toLowerCase()) {
-            candIdx = i;
-            break;
-        }
-    }
-
-    if (candIdx !== -1) {
-        let lineStr = candLines[candIdx];
-        let m = lineStr.match(/^(\d+)\s+(.+)$/);
-        let count = m ? parseInt(m[1], 10) : 1;
-        if (count > 1) {
-            candLines[candIdx] = (count - 1) + ' ' + candidateName;
-        } else {
-            candLines.splice(candIdx, 1);
-        }
-    }
-
-    let existingMainTargetIdx = -1;
-    for (let i = 1; i < mainLines.length; i++) {
-        let m = mainLines[i].match(/^(\d+)\s+(.+)$/);
-        let name = m ? m[2].trim() : mainLines[i];
-        if (name.toLowerCase() === candidateName.toLowerCase()) {
-            existingMainTargetIdx = i;
-            break;
-        }
-    }
-    if (existingMainTargetIdx !== -1) {
-        let m = mainLines[existingMainTargetIdx].match(/^(\d+)\s+(.+)$/);
-        let count = m ? parseInt(m[1], 10) : 1;
-        mainLines[existingMainTargetIdx] = (count + 1) + ' ' + candidateName;
-    } else {
-        mainLines.push('1 ' + candidateName);
-    }
-
-    let existingCandTargetIdx = -1;
-    for (let i = 0; i < candLines.length; i++) {
-        let m = candLines[i].match(/^(\d+)\s+(.+)$/);
-        let name = m ? m[2].trim() : candLines[i];
-        if (name.toLowerCase() === targetMainName.toLowerCase()) {
-            existingCandTargetIdx = i;
-            break;
-        }
-    }
-    if (existingCandTargetIdx !== -1) {
-        let m = candLines[existingCandTargetIdx].match(/^(\d+)\s+(.+)$/);
-        let count = m ? parseInt(m[1], 10) : 1;
-        candLines[existingCandTargetIdx] = (count + 1) + ' ' + targetMainName;
-    } else {
-        candLines.push('1 ' + targetMainName);
-    }
-
-    deckInput.value = mainLines.join('\n');
-    candidateInput.value = candLines.join('\n');
-
-    saveDecksToStorage();
     loadDeckData();
     showToast("「" + targetMainName + "」を外し、「" + candidateName + "」に入れ替えました！");
 }
@@ -168,7 +188,6 @@ function moveDeckCard(cardName, from, to) {
 function reloadDeckKeepingScroll() {
     const scrollArea = document.getElementById('previewScrollArea');
     const top = scrollArea ? scrollArea.scrollTop : 0;
-    saveDecksToStorage();
     loadDeckData({ silent: true });
     if (scrollArea) scrollArea.scrollTop = top;
 }
@@ -269,71 +288,25 @@ function loadDeckData(opts) {
     let expandedDeck = expandLines(mainDeckLines);
     let expandedCandidate = expandLines(candidateLines);
 
-    const ROLE_RULE_VERSION = 2;
     const deckEntry = decksData[currentDeckId];
     const migrateRoles = !!deckEntry && (deckEntry.rolesRuleVersion || 1) < ROLE_RULE_VERSION;
 
-    const applyCustomToCard = (cardObj, nameKey) => {
-        const custom = savedCustomData[nameKey] || savedCustomData[sanitizeSearchKeyword(nameKey)];
-        if (custom) {
-            const fromCache = hasCardData(cardObj);
-            // カード情報が無いまま保存された自動推定のタグは、取得済みの情報から付けたタグを上書きしない
-            const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(x => b.includes(x));
-            const savedWithoutData = !custom.typeLine || custom.typeLine === 'Other';
-            let provisional = false;
-            if (fromCache && savedWithoutData) {
-                const blank = createSafeCardObject({ name: cardObj.name, isLand: cardObj.isLand }, cardObj.name);
-                provisional = (!Array.isArray(custom.roles) || sameSet(custom.roles, blank.roles)) &&
-                              (!Array.isArray(custom.manaSources) || sameSet(custom.manaSources, blank.manaSources));
-            }
-            if (!provisional && Array.isArray(custom.roles)) cardObj.roles = [...custom.roles];
-            if (!provisional && Array.isArray(custom.manaSources)) cardObj.manaSources = [...custom.manaSources];
-            if (custom.imageUrl) cardObj.imageUrl = custom.imageUrl;
-            if (custom.backFace) cardObj.backFace = { ...custom.backFace };
-            // キャッシュが消えていても、デッキに保存した情報から復元する
-            if (!hasCardData(cardObj) && custom.typeLine && custom.typeLine !== 'Other') {
-                cardObj.typeLine = custom.typeLine;
-                cardObj.manaCost = custom.manaCost || '';
-                cardObj.cmc = typeof custom.cmc === 'number' ? custom.cmc : 0;
-                cardObj.isLand = !!custom.isLand;
-                if (typeof custom.oracleText === 'string') cardObj.oracleText = custom.oracleText;
-            }
-            // ルール文まで復元できなかったカードは producedMana を未取得のままにして、再取得の対象にする
-            const complete = fromCache || typeof custom.oracleText === 'string';
-            if (complete && !Array.isArray(cardObj.producedMana) && Array.isArray(custom.producedMana)) {
-                cardObj.producedMana = [...custom.producedMana];
-            }
-        }
-        // 枠タグが旧ルールの自動推定のままなら、現在のルールで推定し直す（手で変更したタグは残す）。
-        // デッキごとに一度だけ行う。毎回行うと、手で旧ルールと同じ内容に戻したタグまで書き換えてしまう
-        if (migrateRoles && hasCardData(cardObj) && cardObj.oracleText && Array.isArray(cardObj.roles)) {
-            const legacyRoles = inferDefaultRolesLegacy(cardObj);
-            if (cardObj.roles.length === legacyRoles.length && cardObj.roles.every(r => legacyRoles.includes(r))) {
-                cardObj.roles = inferDefaultRoles(cardObj);
-            }
-        }
-    };
+    const applyCustomToCard = (cardObj, nameKey) => applySavedCardData(cardObj, nameKey, savedCustomData, migrateRoles);
 
     try {
-        masterCommander = fetchCardData(commanderLine);
-        masterCommander.isCommander = true;
-        applyCustomToCard(masterCommander, masterCommander.name);
-
-        let tempDeck = [];
-        for (let name of expandedDeck) {
-            let safeCard = fetchCardData(name);
+        const loadCards = (names) => names.map(name => {
+            const safeCard = fetchCardData(name);
             applyCustomToCard(safeCard, name);
-            tempDeck.push(safeCard);
-        }
-        masterDeck = tempDeck.filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
-
-        let tempCandidate = [];
-        for (let name of expandedCandidate) {
-            let safeCard = fetchCardData(name);
-            applyCustomToCard(safeCard, name);
-            tempCandidate.push(safeCard);
-        }
-        candidateDeck = tempCandidate.filter(c => c && typeof c === 'object').map(c => createSafeCardObject(c));
+            return safeCard;
+        });
+        // 初めて見るカード名はキャッシュに仮登録される。その書き込みは1回にまとめる
+        withCardCacheBatch(() => {
+            masterCommander = fetchCardData(commanderLine);
+            masterCommander.isCommander = true;
+            applyCustomToCard(masterCommander, masterCommander.name);
+            masterDeck = loadCards(expandedDeck);
+            candidateDeck = loadCards(expandedCandidate);
+        });
 
         currentFilterType = 'all';
         currentTagFilter = 'all';
@@ -620,8 +593,7 @@ function renderBuilderPreview() {
         if (stats[cmdType] !== undefined) stats[cmdType]++;
     }
     masterDeck.forEach(card => {
-        let safeC = createSafeCardObject(card);
-        let cType = classifyCardType(safeC.typeLine);
+        let cType = classifyCardType(card.typeLine);
         if (stats[cType] !== undefined) stats[cType]++;
     });
 
@@ -649,78 +621,87 @@ function renderBuilderPreview() {
     if (activeTagBadge) activeTagBadge.classList.add('active');
 
     let showCommander = null;
-    if (masterCommander && typeof masterCommander === 'object') {
-        let safeCmd = createSafeCardObject(masterCommander);
-        safeCmd.isCommander = true;
-        let passType = (currentFilterType === 'all') || (classifyCardType(safeCmd.typeLine) === currentFilterType);
-        let passTag = (currentTagFilter === 'all') || (Array.isArray(safeCmd.roles) && safeCmd.roles.includes(currentTagFilter));
-        if (passType && passTag) showCommander = safeCmd;
-    }
-
-    // 分析パネルは絞り込み中も常に表示する（統率者カードだけ絞り込みに従う）
-    if (masterCommander && typeof masterCommander === 'object') {
-        const cmdSection = document.createElement('div');
-        cmdSection.innerHTML = '<div class="preview-section-title"><span>' + (showCommander ? '👑 統率者' : '📊 デッキ分析') + '</span></div>' +
-            '<div class="commander-row">' +
-            '<div id="commanderPreviewGrid"></div>' +
-            '<div class="analysis-col">' +
-            '<div id="archetypeCheckerPanel" class="analysis-panel">' +
-            '<div class="analysis-title">' +
-            '<span>📊 アーキタイプ枠チェッカー</span>' +
-            '<span id="archetypeTotalInfo"></span>' +
-            '</div>' +
-            '<div id="archetypeGrid" class="analysis-grid"></div>' +
-            '</div>' +
-            '<div id="manabaseCheckerPanel" class="analysis-panel">' +
-            '<div class="analysis-title"><span>🧪 マナベース適合チェッカー</span></div>' +
-            '<div id="manabaseGrid" class="analysis-grid"></div>' +
-            '</div>' +
-            '</div>' +
-            '<div class="curve-col">' +
-            '<div id="manaCurvePanel" class="analysis-panel curve">' +
-            '<div class="analysis-title"><span>📈 マナカーブ（土地除く）</span></div>' +
-            '<div id="manaCurveBars"></div>' +
-            '<div id="manaCurveNote"></div>' +
-            '</div>' +
-            '<div id="manaSimPanel" class="analysis-panel curve">' +
-            '<div class="analysis-title"><span title="初手7枚から20ターン目まで、土地を置きマナ加速を最優先で唱えた場合に、各ターンで出せるマナの平均です">⚡ ターン別の出せるマナ</span>' +
-            '<button type="button" class="info-btn" onclick="openManaSimInfo()" title="前提条件と補足を見る" aria-label="前提条件と補足を見る">?</button></div>' +
-            '<div id="manaSimChart"></div>' +
-            '<div id="manaSimNote"></div>' +
-            '</div>' +
-            '</div>' +
-            '</div>';
-        scrollArea.appendChild(cmdSection);
-        const cmdGrid = cmdSection.querySelector('#commanderPreviewGrid');
-        if (showCommander) cmdGrid.appendChild(createCardWrapperElement(showCommander));
-        else cmdGrid.style.display = 'none';
-        
-        renderArchetypeChecker();
-        renderManabaseChecker(masterDeck);
-        renderManaCurve(manaCurve);
-        renderManaSimChart();
+    if (masterCommander) {
+        let passType = (currentFilterType === 'all') || (classifyCardType(masterCommander.typeLine) === currentFilterType);
+        let passTag = (currentTagFilter === 'all') || (Array.isArray(masterCommander.roles) && masterCommander.roles.includes(currentTagFilter));
+        if (passType && passTag) showCommander = masterCommander;
     }
 
     const deckFilters = { type: currentFilterType, tag: currentTagFilter, name: currentNameFilter, cmc: currentCmcFilter, color: currentColorFilter };
-    let displayMainCards = sortDeckCards(filterDeckCards(masterDeck.map(c => createSafeCardObject(c)), deckFilters), currentSortMode);
-    // 固有色外・同名の重複
+    let displayMainCards = sortDeckCards(filterDeckCards(masterDeck, deckFilters), currentSortMode);
+    // 禁止カード・固有色外・同名の重複など
     const ruleIssues = findDeckRuleIssues(masterCommander, masterDeck);
-    const issueTextOf = (c) => [ruleIssues.offColor.includes(c.name) ? '固有色外' : '', ruleIssues.duplicates.includes(c.name) ? '同名が複数' : ''].filter(Boolean).join('・');
-    const issueCount = masterDeck.filter(c => issueTextOf(c)).length;
+    const issueTextOf = (c) => ruleIssueLabelOf(ruleIssues, c.name);
+    const issueCount = masterDeck.concat(masterCommander ? [masterCommander] : []).filter(c => issueTextOf(c)).length;
     if (issueCount === 0) currentIssueFilter = false;
     if (currentIssueFilter) displayMainCards = displayMainCards.filter(c => issueTextOf(c));
     const warnEl = document.getElementById('deckRuleWarn');
     if (warnEl) {
         warnEl.hidden = issueCount === 0;
         warnEl.classList.toggle('active', currentIssueFilter);
-        warnEl.innerText = '⚠ ' + [ruleIssues.offColor.length ? '固有色外 ' + ruleIssues.offColor.length + '種' : '', ruleIssues.duplicates.length ? '同名が複数 ' + ruleIssues.duplicates.length + '種' : ''].filter(Boolean).join(' ／ ');
+        warnEl.innerText = '⚠ ' + summarizeRuleIssues(ruleIssues, '種').join(' ／ ');
+    }
+
+
+    // 分析パネルは絞り込み中も常に表示する（統率者カードだけ絞り込みに従う）
+    if (masterCommander) {
+        const cmdSection = document.createElement('div');
+        cmdSection.innerHTML = '<div class="preview-section-title"><span>' + (showCommander ? '👑 統率者' : '📊 デッキ分析') + '</span></div>' +
+            '<div class="commander-row">' +
+            '<div id="commanderPreviewGrid"></div>' +
+            // 2列の格子に並べる。左は「何が何枚あり、どれくらい引けるか」、右は「マナが足りるか」。
+            // ターン別の出せるマナは表が多く縦に長いので、いちばん下に横長に置き、グラフと表を横に並べる
+            '<div class="analysis-layout">' +
+            '<div id="archetypeCheckerPanel" class="analysis-panel">' +
+            analysisTitleHtml('archetypeCheckerPanel', '📊 アーキタイプ枠チェッカー', '<span id="archetypeTotalInfo"></span>') +
+            '<div id="archetypeGrid" class="analysis-grid"></div>' +
+            '</div>' +
+            '<div id="manabaseCheckerPanel" class="analysis-panel">' +
+            analysisTitleHtml('manabaseCheckerPanel', '🧪 マナベース適合チェッカー') +
+            '<div id="manabaseGrid" class="analysis-grid"></div>' +
+            '</div>' +
+            '<div id="drawOddsPanel" class="analysis-panel">' +
+            analysisTitleHtml('drawOddsPanel', '🎯 引ける確率', '<span class="odds-controls"><span class="odds-by-group" title="行の分け方">' +
+            '<button type="button" class="odds-by-btn" data-by="role" onclick="setDrawOddsBy(\'role\')" title="役割の枠（土地・マナ加速・ドローなど）で分ける">枠ごと</button>' +
+            '<button type="button" class="odds-by-btn" data-by="type" onclick="setDrawOddsBy(\'type\')" title="カードの種別（クリーチャー・インスタントなど）で分ける">種別ごと</button></span>' +
+            '<select id="drawOddsAtLeast" class="odds-select" onchange="setDrawOddsAtLeast(this.value)" title="何枚以上引けている確率を出すか">' +
+            '<option value="1">1枚以上</option><option value="2">2枚以上</option><option value="3">3枚以上</option></select></span>',
+                '山札から、初手7枚と毎ターンの1枚で引ける確率です。マリガンや追加のドローは含めません') +
+            '<div id="drawOddsTable" class="odds-table"></div>' +
+            '<div id="drawOddsNote" class="odds-note"></div>' +
+            '</div>' +
+            '<div id="manaCurvePanel" class="analysis-panel">' +
+            analysisTitleHtml('manaCurvePanel', '📈 マナカーブ（土地除く）') +
+            '<div id="manaCurveBars"></div>' +
+            '<div id="manaCurveNote"></div>' +
+            '</div>' +
+            '<div id="manaSimPanel" class="analysis-panel wide">' +
+            analysisTitleHtml('manaSimPanel', '⚡ ターン別の出せるマナ', '<button type="button" class="info-btn" onclick="openManaSimInfo()" title="前提条件と補足を見る" aria-label="前提条件と補足を見る">?</button>',
+                '初手7枚から20ターン目まで、土地を置きマナ加速を最優先で唱えた場合に、各ターンで出せるマナの平均です') +
+            '<div class="sim-body"><div id="manaSimChart"></div><div id="manaSimNote"></div></div>' +
+            '</div>' +
+            '</div>' +
+            '</div>' +
+            '</div>';
+        scrollArea.appendChild(cmdSection);
+        const cmdGrid = cmdSection.querySelector('#commanderPreviewGrid');
+        if (showCommander) cmdGrid.appendChild(createCardWrapperElement(showCommander, false, issueTextOf(showCommander)));
+        else cmdGrid.style.display = 'none';
+        
+        applyAnalysisCollapse();
+        renderArchetypeChecker();
+        renderManabaseChecker(masterDeck);
+        renderDrawOdds();
+        renderManaCurve(manaCurve);
+        renderManaSimChart();
     }
 
     const mainSection = document.createElement('div');
     const isFiltered = isDeckFiltered();
     updateDeckToolsRow();
-    mainSection.innerHTML = '<div class="preview-section-title"><span>メインデッキ (' + displayMainCards.length + '枚)</span>' +
-        (isFiltered ? '<small>絞り込み中（' + displayMainCards.length + ' / ' + masterDeck.length + '枚）― <a href="#" onclick="clearDeckFilters(); return false;">すべて解除</a></small>' : '') + '</div>' +
+    mainSection.innerHTML = '<div class="preview-section-title' + (isFiltered ? ' filtered' : '') + '"><span>メインデッキ (' + displayMainCards.length + '枚)</span>' +
+        (isFiltered ? '<small>絞り込み中（' + displayMainCards.length + ' / ' + masterDeck.length + '枚）</small>' +
+            '<button type="button" class="filter-clear-btn" onclick="clearDeckFilters()">✕ 絞り込みを解除</button>' : '') + '</div>' +
         '<div class="preview-grid" id="mainPreviewGrid"></div>';
     scrollArea.appendChild(mainSection);
 
@@ -734,14 +715,11 @@ function renderBuilderPreview() {
             const col = document.createElement('div');
             col.className = 'deck-list-group';
             col.innerHTML = '<div class="deck-list-head"><span>' + escapeHtml(group.label) + '</span><b>' + group.cards.length + '</b></div>';
-            group.cards.forEach(card => col.appendChild(createDeckRowElement(createSafeCardObject(card), issueTextOf(card))));
+            group.cards.forEach(card => col.appendChild(createDeckRowElement(card, issueTextOf(card))));
             mainGrid.appendChild(col);
         });
     } else {
-        displayMainCards.forEach(card => {
-            let safeCard = createSafeCardObject(card);
-            mainGrid.appendChild(createCardWrapperElement(safeCard, false, issueTextOf(safeCard)));
-        });
+        displayMainCards.forEach(card => mainGrid.appendChild(createCardWrapperElement(card, false, issueTextOf(card))));
     }
 
     if (candidateDeck.length > 0) {
@@ -754,10 +732,7 @@ function renderBuilderPreview() {
         scrollArea.appendChild(candidateSection);
 
         const candGrid = candidateSection.querySelector('#candidatePreviewGrid');
-        candidateDeck.forEach(card => {
-            let safeCard = createSafeCardObject(card);
-            candGrid.appendChild(createCardWrapperElement(safeCard, true));
-        });
+        candidateDeck.forEach(card => candGrid.appendChild(createCardWrapperElement(card, true)));
     }
     scrollArea.scrollTop = prevScrollTop;
     // カードを並べ終えてから枚数を数える

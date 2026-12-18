@@ -33,12 +33,6 @@ window.addEventListener('DOMContentLoaded', () => {
             if (e.target === manaSimInfoModal) closeManaSimInfo();
         });
     }
-    const handSimModal = document.getElementById('handSimModal');
-    if (handSimModal) {
-        handSimModal.addEventListener('click', (e) => {
-            if (e.target === handSimModal) closeHandSimulation();
-        });
-    }
     const openingHandModal = document.getElementById('openingHandModal');
     if (openingHandModal) {
         openingHandModal.addEventListener('click', (e) => {
@@ -90,7 +84,7 @@ window.addEventListener('DOMContentLoaded', () => {
         }
         if (handleViewerKey(e)) return;
         // 初手7枚の画面では R で引き直す
-        if (isModalOpen('openingHandModal') && !isModalOpen('imageModal') && !isModalOpen('handSimModal') && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'r') {
+        if (isModalOpen('openingHandModal') && !isModalOpen('imageModal') && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'r') {
             e.preventDefault();
             redrawOpeningHand();
             return;
@@ -140,6 +134,11 @@ window.addEventListener('DOMContentLoaded', () => {
             clearTimeout(autosaveTimer);
             autosaveTimer = setTimeout(saveDecksToStorage, 600);
         });
+    });
+
+    // 別のタブがカード情報のキャッシュを書き換えたら、覚えている内容を捨てて読み直す
+    window.addEventListener('storage', (e) => {
+        if (e.key === null || e.key === CARD_CACHE_KEY) dropCardCacheMemo();
     });
 
     initHoverPreview();

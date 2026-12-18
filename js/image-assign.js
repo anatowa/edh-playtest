@@ -142,8 +142,7 @@ function applyImageUrlToCardObj(cardObj, targetName, normalizedTargetName, image
 
             // 仮データだったカードは、取得した情報から枠・マナソースを推定し直す
             if (wasPlaceholder) {
-                const basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
-                const isLand = basicLands.includes(cName) || String(cardObj.typeLine || '').toLowerCase().includes('land');
+                const isLand = BASIC_LAND_NAMES.includes(cName) || String(cardObj.typeLine || '').toLowerCase().includes('land');
                 if (!keepZone) cardObj.isLand = isLand;
                 const fresh = createSafeCardObject({ name: cName, typeLine: cardObj.typeLine, oracleText: cardObj.oracleText, manaCost: cardObj.manaCost, cmc: cardObj.cmc, isLand: isLand, producedMana: Array.isArray(cardData.produced_mana) ? cardData.produced_mana : [] }, cName);
                 cardObj.roles = fresh.roles;
@@ -153,6 +152,7 @@ function applyImageUrlToCardObj(cardObj, targetName, normalizedTargetName, image
             // 出せるマナの色からマナソースを付ける（土地も対象。手で変更したタグは残す）
             cardObj.producedMana = Array.isArray(cardData.produced_mana) ? [...cardData.produced_mana] : [];
             if (sourcesWereDefault) cardObj.manaSources = manaSourcesFromProduced(cardObj.producedMana);
+            if (commanderLegalityOf(cardData)) cardObj.commanderLegality = commanderLegalityOf(cardData);
         }
         return true;
     }
@@ -177,8 +177,7 @@ function applyScryfallDataToCard(originalName, cardData, imageUrl) {
     let oracleText = (cardData && (cardData.oracle_text || (cardData.card_faces ? cardData.card_faces.map(f => f.oracle_text).join(' ') : ''))) || (existingCached && existingCached.oracleText) || '';
     let manaCost = (cardData && cardData.mana_cost !== undefined ? cardData.mana_cost : (cardData && cardData.card_faces && cardData.card_faces[0] ? cardData.card_faces[0].mana_cost : '')) || (existingCached && existingCached.manaCost) || '';
     let cmc = (cardData && cardData.cmc !== undefined) ? cardData.cmc : ((existingCached && existingCached.cmc) || 0);
-    let basicLands = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
-    let isLand = basicLands.includes(targetName) || basicLands.includes(normalizedTarget) || typeLine.toLowerCase().includes('land');
+    let isLand = BASIC_LAND_NAMES.includes(targetName) || BASIC_LAND_NAMES.includes(normalizedTarget) || typeLine.toLowerCase().includes('land');
 
     let baseCard = {
         uid: (existingCached && existingCached.uid) || ('card_' + Math.random().toString(36).substr(2, 9)),
@@ -192,7 +191,8 @@ function applyScryfallDataToCard(originalName, cardData, imageUrl) {
         isLand: isLand,
         roles: !reinferTags && Array.isArray(existingCached.roles) ? existingCached.roles : undefined,
         manaSources: !reinferSources && Array.isArray(existingCached.manaSources) ? existingCached.manaSources : undefined,
-        producedMana: cardData && Array.isArray(cardData.produced_mana) ? cardData.produced_mana : []
+        producedMana: cardData && Array.isArray(cardData.produced_mana) ? cardData.produced_mana : [],
+        commanderLegality: commanderLegalityOf(cardData) || (existingCached && existingCached.commanderLegality) || ''
     };
 
     const safeUpdatedCard = createSafeCardObject(baseCard, targetName);
@@ -237,6 +237,7 @@ function applyScryfallDataToCard(originalName, cardData, imageUrl) {
                 roles: (!reinferTags && prev.roles) || [...(safeUpdatedCard.roles || [])],
                 manaSources: (!reinferSources && prev.manaSources) || [...(safeUpdatedCard.manaSources || [])],
                 producedMana: [...(safeUpdatedCard.producedMana || [])],
+                commanderLegality: safeUpdatedCard.commanderLegality || prev.commanderLegality || '',
                 imageUrl: imageUrl,
                 backFace: backFace ? { ...backFace } : null
             };
@@ -266,7 +267,8 @@ function getMissingImageCardNames() {
     const names = [];
     [masterCommander, ...(masterDeck || []), ...(candidateDeck || [])].forEach(c => {
         if (!c || typeof c !== 'object' || !c.name || c.isToken || names.includes(c.name)) return;
-        if (!c.imageUrl || !hasCardData(c) || !Array.isArray(c.producedMana)) names.push(c.name);
+        // 統率者戦での扱い（禁止カードの確認に使う）が未取得のカードも、取得し直す
+        if (!c.imageUrl || !hasCardData(c) || !Array.isArray(c.producedMana) || !c.commanderLegality) names.push(c.name);
     });
     return names;
 }

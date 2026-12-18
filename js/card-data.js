@@ -4,25 +4,62 @@
 
 const CARD_CACHE_KEY = 'edh_card_data_cache_v1';
 
+// 基本土地の名前。カード情報が未取得でも土地として扱うために使う
+const BASIC_LAND_NAMES = ['平地', '島', '沼', '山', '森', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
+
+// 一度読んだキャッシュは覚えておく。カード1枚ごとに localStorage を読んで解釈し直すと、
+// デッキの読み込みが枚数ぶん遅くなるため。別のタブが書き換えたら dropCardCacheMemo で捨てる（main.js）
+let cardCacheMemo = null;
+// デッキの読み込み中など、まとめて書くあいだは書き込みを最後の1回にする
+let cardCacheBatchDepth = 0;
+let cardCacheDirty = false;
+
 function getCardCache() {
+    if (cardCacheMemo) return cardCacheMemo;
+    let parsed = null;
     try {
         const saved = localStorage.getItem(CARD_CACHE_KEY);
-        return saved ? JSON.parse(saved) : {};
+        parsed = saved ? JSON.parse(saved) : null;
     } catch (e) {
-        return {};
+        parsed = null;
     }
+    cardCacheMemo = parsed && typeof parsed === 'object' ? parsed : {};
+    return cardCacheMemo;
+}
+
+function writeCardCache() {
+    cardCacheDirty = false;
+    try {
+        localStorage.setItem(CARD_CACHE_KEY, JSON.stringify(cardCacheMemo || {}));
+    } catch (e) {}
 }
 
 function saveCardCache(cache) {
+    cardCacheMemo = cache;
+    if (cardCacheBatchDepth > 0) { cardCacheDirty = true; return; }
+    writeCardCache();
+}
+
+// fn の中で何度 saveCardCache を呼んでも、localStorage へ書くのは終わりの1回にする
+function withCardCacheBatch(fn) {
+    cardCacheBatchDepth++;
     try {
-        localStorage.setItem(CARD_CACHE_KEY, JSON.stringify(cache));
-    } catch (e) {}
+        return fn();
+    } finally {
+        cardCacheBatchDepth--;
+        if (cardCacheBatchDepth === 0 && cardCacheDirty) writeCardCache();
+    }
+}
+
+function dropCardCacheMemo() {
+    cardCacheMemo = null;
 }
 
 async function clearCardCache() {
     const ok = await uiConfirm('カードキャッシュの消去', '保存されているカードデータのキャッシュを消去します。\n（デッキごとに設定した画像・タグは残ります）', '消去する', true);
     if (!ok) return;
     localStorage.removeItem(CARD_CACHE_KEY);
+    dropCardCacheMemo();
     showToast("カードデータのキャッシュをクリアしました！");
     loadDeckData({ silent: true });
 }
@@ -87,6 +124,8 @@ function createSafeCardObject(rawCard, defaultName = "不明なカード") {
         tapped: !!rawCard.tapped,
         // Scryfall の「出せるマナの色」。null は未取得
         producedMana: Array.isArray(rawCard.producedMana) ? [...rawCard.producedMana] : null,
+        // Scryfall の統率者戦での扱い（'legal' / 'banned' / 'not_legal' など）。空文字は未取得
+        commanderLegality: typeof rawCard.commanderLegality === 'string' ? rawCard.commanderLegality : '',
         roles: null,
         manaSources: []
     };
@@ -144,6 +183,15 @@ function getDisplayCardFace(safeCard) {
         name: safeCard ? safeCard.name : '',
         imageUrl: safeCard ? safeCard.imageUrl : ''
     };
+}
+
+// 手札から戦場に出すとき、土地の段に置くかどうか。
+// 裏返してある両面カードは裏面のタイプで決める（裏面だけが土地のカードを、土地として出せるように）
+function entersAsLand(safeCard) {
+    if (!safeCard) return false;
+    const backType = safeCard.isFlipped && safeCard.backFace ? String(safeCard.backFace.typeLine || '') : '';
+    if (backType) return backType.toLowerCase().includes('land');
+    return !!safeCard.isLand;
 }
 
 // タイプやマナコストなどのカード情報を取得済みかどうか（名前だけの仮データは false）
@@ -309,12 +357,25 @@ function cardColorIdentity(card) {
     return ['W', 'U', 'B', 'R', 'G'].filter(c => found.includes(c));
 }
 
+// Scryfall のカードデータから、統率者戦での扱いを取り出す（無ければ空文字）
+function commanderLegalityOf(cardData) {
+    const value = cardData && cardData.legalities && cardData.legalities.commander;
+    return typeof value === 'string' ? value : '';
+}
+
 // 統率者戦の決まりごとに合わないカードを探す。
-// offColor: 統率者の固有色から外れているカード名、duplicates: 2枚以上入っているカード名（基本土地と「何枚でも入れられる」カードは除く）
+// offColor: 統率者の固有色から外れているカード名、duplicates: 2枚以上入っているカード名（基本土地と「何枚でも入れられる」カードは除く）、
+// banned: 禁止カードの名前、notLegal: 統率者戦では使えないカードの名前（統率者も調べる。扱いが未取得のカードは数えない）
 function findDeckRuleIssues(commander, deck) {
     const offColor = [];
     const duplicates = [];
+    const banned = [];
+    const notLegal = [];
     const cards = deck || [];
+    cards.concat(commander ? [commander] : []).forEach(c => {
+        const list = c.commanderLegality === 'banned' ? banned : (c.commanderLegality === 'not_legal' ? notLegal : null);
+        if (list && !list.includes(c.name)) list.push(c.name);
+    });
     if (commander && hasCardData(commander)) {
         const allowed = cardColorIdentity(commander);
         cards.forEach(c => {
@@ -329,7 +390,92 @@ function findDeckRuleIssues(commander, deck) {
         const anyNumber = /\bbasic\b/i.test(c.typeLine || '') || /a deck can have/i.test(c.oracleText || '');
         if (!anyNumber) duplicates.push(c.name);
     });
-    return { offColor, duplicates };
+    return { offColor, duplicates, banned, notLegal };
+}
+
+// 決まりごとの問題の種類と、画面での呼び名（表示する順番）
+const RULE_ISSUE_KINDS = [['banned', '禁止カード'], ['notLegal', '使用不可'], ['offColor', '固有色外'], ['duplicates', '同名が複数']];
+
+// 1枚のカードに当てはまる問題の呼び名（例: '禁止カード・固有色外'）。無ければ空文字
+function ruleIssueLabelOf(issues, name) {
+    return RULE_ISSUE_KINDS.filter(([key]) => issues[key].includes(name)).map(([, label]) => label).join('・');
+}
+
+// デッキ全体の問題を、種類ごとの数の一覧にする（例: ['禁止カード 2種', '固有色外 1種']）。unit は数のあとに付ける語
+function summarizeRuleIssues(issues, unit) {
+    return RULE_ISSUE_KINDS.filter(([key]) => issues[key].length > 0).map(([key, label]) => label + ' ' + issues[key].length + (unit || ''));
+}
+
+// デッキに保存してあるカードごとの設定（タグ、マナソース、画像、カード情報）を、カードに反映する。
+// migrateRoles が真なら、旧ルールの自動推定のままのタグを現在のルールで推定し直す
+const ROLE_RULE_VERSION = 2;
+function applySavedCardData(cardObj, nameKey, savedCustomData, migrateRoles) {
+    const custom = savedCustomData[nameKey] || savedCustomData[sanitizeSearchKeyword(nameKey)];
+    if (custom) {
+        const fromCache = hasCardData(cardObj);
+        // カード情報が無いまま保存された自動推定のタグは、取得済みの情報から付けたタグを上書きしない
+        const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(x => b.includes(x));
+        const savedWithoutData = !custom.typeLine || custom.typeLine === 'Other';
+        let provisional = false;
+        if (fromCache && savedWithoutData) {
+            const blank = createSafeCardObject({ name: cardObj.name, isLand: cardObj.isLand }, cardObj.name);
+            provisional = (!Array.isArray(custom.roles) || sameSet(custom.roles, blank.roles)) &&
+                          (!Array.isArray(custom.manaSources) || sameSet(custom.manaSources, blank.manaSources));
+        }
+        if (!provisional && Array.isArray(custom.roles)) cardObj.roles = [...custom.roles];
+        if (!provisional && Array.isArray(custom.manaSources)) cardObj.manaSources = [...custom.manaSources];
+        if (custom.imageUrl) cardObj.imageUrl = custom.imageUrl;
+        if (custom.backFace) cardObj.backFace = { ...custom.backFace };
+        // キャッシュが消えていても、デッキに保存した情報から復元する
+        if (!hasCardData(cardObj) && custom.typeLine && custom.typeLine !== 'Other') {
+            cardObj.typeLine = custom.typeLine;
+            cardObj.manaCost = custom.manaCost || '';
+            cardObj.cmc = typeof custom.cmc === 'number' ? custom.cmc : 0;
+            cardObj.isLand = !!custom.isLand;
+            if (typeof custom.oracleText === 'string') cardObj.oracleText = custom.oracleText;
+        }
+        // ルール文まで復元できなかったカードは producedMana を未取得のままにして、再取得の対象にする
+        const complete = fromCache || typeof custom.oracleText === 'string';
+        if (complete && !Array.isArray(cardObj.producedMana) && Array.isArray(custom.producedMana)) {
+            cardObj.producedMana = [...custom.producedMana];
+        }
+        if (!cardObj.commanderLegality && custom.commanderLegality) cardObj.commanderLegality = custom.commanderLegality;
+    }
+    // 枠タグが旧ルールの自動推定のままなら、現在のルールで推定し直す（手で変更したタグは残す）。
+    // デッキごとに一度だけ行う。毎回行うと、手で旧ルールと同じ内容に戻したタグまで書き換えてしまう
+    if (migrateRoles && hasCardData(cardObj) && cardObj.oracleText && Array.isArray(cardObj.roles)) {
+        const legacyRoles = inferDefaultRolesLegacy(cardObj);
+        if (cardObj.roles.length === legacyRoles.length && cardObj.roles.every(r => legacyRoles.includes(r))) {
+            cardObj.roles = inferDefaultRoles(cardObj);
+        }
+    }
+}
+
+// 保存してあるデッキ1つ分のカードを、リストと保存済みの設定、カード情報のキャッシュから組み立てる（キャッシュには書き込まない）。
+// 開いていないデッキを分析するために使う。戻り値: { commander, cards }（リストが空なら commander は null）
+function buildSavedDeckCards(deck, cache) {
+    const lines = String((deck && deck.list) || '').split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    if (lines.length === 0) return { commander: null, cards: [] };
+    const saved = (deck && deck.customCardData) || {};
+    const migrateRoles = ((deck && deck.rolesRuleVersion) || 1) < ROLE_RULE_VERSION;
+    const known = cache || {};
+    const cardOf = (name) => {
+        const clean = sanitizeSearchKeyword(name) || name;
+        const hit = known[name] || (known[clean] ? { ...known[clean], name: name } : null);
+        const isLand = BASIC_LAND_NAMES.includes(clean);
+        const card = createSafeCardObject(hit || { name: name, typeLine: isLand ? 'Basic Land' : 'Other', isLand: isLand }, name);
+        applySavedCardData(card, name, saved, migrateRoles);
+        return card;
+    };
+    const commander = cardOf(lines[0].replace(/^\d+\s*/, ''));
+    commander.isCommander = true;
+    const cards = [];
+    lines.slice(1).forEach(line => {
+        const m = line.match(/^(\d+)\s+(.+)$/);
+        const count = m ? Math.max(1, Math.min(99, parseInt(m[1], 10))) : 1;
+        for (let i = 0; i < count; i++) cards.push(cardOf(m ? m[2] : line));
+    });
+    return { commander: commander, cards: cards };
 }
 
 // 保存してあるデッキ1つ分の見出し（統率者名、枚数、固有色、統率者の画像）を、リストと保存済みのカード情報から作る。
@@ -376,6 +522,146 @@ function changeDeckListCount(text, cardName, delta, skipFirst) {
         lines.push('1 ' + cardName);
     }
     return { text: lines.join('\n'), changed: true };
+}
+
+// 役割タグ key が付いたカードの枚数
+function countRole(cards, key) {
+    return (cards || []).filter(c => Array.isArray(c.roles) && c.roles.includes(key)).length;
+}
+
+// 枠（archetypeConfig）ごとの枚数。統率者も数える
+function countDeckRoles(commander, cards) {
+    const all = (commander ? [commander] : []).concat(cards || []);
+    const counts = {};
+    Object.keys(archetypeConfig).forEach(key => { counts[key] = countRole(all, key); });
+    return counts;
+}
+
+// 枠の枚数が推奨の範囲に対してどうか: 'under'（不足）/ 'over'（多め）/ 'ok'（適正）
+function archetypeStatus(count, conf) {
+    return count < conf.min ? 'under' : (count > conf.max ? 'over' : 'ok');
+}
+
+// 土地以外のカードの枚数、うちクリーチャーの枚数、平均マナ総量
+function summarizeNonLands(cards) {
+    const nonLands = (cards || []).filter(c => classifyCardType(c.typeLine) !== 'land');
+    return {
+        count: nonLands.length,
+        creatures: nonLands.filter(c => classifyCardType(c.typeLine) === 'creature').length,
+        averageCmc: nonLands.length ? nonLands.reduce((sum, c) => sum + (c.cmc || 0), 0) / nonLands.length : 0
+    };
+}
+
+// 確率を画面に出す百分率（整数）にする。100% ではないのに丸めて 100% と出ないよう、99.5% 以上は 99 にする
+function percentOf(p) {
+    return p >= 0.995 && p < 1 ? 99 : Math.round(p * 100);
+}
+
+function percentText(p) {
+    return percentOf(p) + '%';
+}
+
+// 小さい確率は丸めると 0% になって事故率が読めないので、10% 未満は小数1桁まで出す
+function finePercentText(p) {
+    return (p < 0.0995 ? (p * 100).toFixed(1) : Math.round(p * 100)) + '%';
+}
+
+// 組み合わせの数 nCr（小数で返す。山札の枚数くらいなら誤差は問題にならない）
+function combinations(n, r) {
+    if (r < 0 || r > n) return 0;
+    const k = Math.min(r, n - r);
+    let result = 1;
+    for (let i = 1; i <= k; i++) result = result * (n - k + i) / i;
+    return result;
+}
+
+// deckSize 枚の山札に当たりが hits 枚あるとき、上から seen 枚を見て当たりが min 枚以上（max があれば max 枚以下）ある確率
+function drawOdds(deckSize, hits, seen, min, max) {
+    const n = Math.max(0, Math.min(seen, deckSize));
+    const k = Math.max(0, Math.min(hits, deckSize));
+    const total = combinations(deckSize, n);
+    if (!total) return 0;
+    const top = Math.min(k, n, typeof max === 'number' ? max : n);
+    let sum = 0;
+    for (let i = Math.max(0, min); i <= top; i++) sum += combinations(k, i) * combinations(deckSize - k, n - i);
+    return Math.min(1, sum / total);
+}
+
+// 初手 handSize 枚に当たりがちょうど 0 枚、1 枚、… ある確率を並べる（土地の枚数の分布に使う）
+function buildHitDistribution(deckSize, hits, handSize) {
+    const size = Math.max(0, Math.min(handSize, deckSize));
+    const dist = [];
+    for (let i = 0; i <= size; i++) dist.push(drawOdds(deckSize, hits, size, i, i));
+    return dist;
+}
+
+// 枠（役割タグ）ごとに、初手とターンごとの「atLeast 枚以上引けている確率」を出す。
+// turns の 0 は初手7枚。統率者戦は先攻も1ターン目に引くので、T ターン目までに見るのは 7 + T 枚
+const DRAW_ODDS_TURNS = [0, 2, 3, 4, 6, 8];
+const DRAW_ODDS_TYPE_KEYS = ['land', 'creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'planeswalker', 'other'];
+// by が 'type' のときは、枠の代わりにカードの種別（第1面のタイプ）で分ける。
+// 行数を枠ごとの表（7行）とそろえて切り替えても高さが変わらないよう、0枚の種別も出す（「その他」だけは、あるときに出す）
+function buildDrawOddsTable(deck, atLeast, by) {
+    const cards = deck || [];
+    const rowOf = (key, count) => ({ key: key, count: count, odds: DRAW_ODDS_TURNS.map(t => drawOdds(cards.length, count, 7 + t, atLeast)) });
+    if (by === 'type') {
+        const types = cards.map(c => classifyCardType(c.typeLine));
+        return DRAW_ODDS_TYPE_KEYS.map(key => rowOf(key, types.filter(t => t === key).length)).filter(row => row.key !== 'other' || row.count > 0);
+    }
+    return Object.keys(archetypeConfig).map(key => rowOf(key, countRole(cards, key)));
+}
+
+// 比較表の1行で、いちばん良い値に 'best'、いちばん悪い値に 'worst' を付ける。better は 'high'（大きいほど良い）か 'low'。
+// 数値でない値（計算前など）は比べない。比べられる値が2つ未満のときや、全部同じ値のときは何も付けない
+function markBestValues(values, better) {
+    const nums = values.filter(v => typeof v === 'number' && isFinite(v));
+    const marks = values.map(() => '');
+    if (nums.length < 2) return marks;
+    const hi = Math.max(...nums);
+    const lo = Math.min(...nums);
+    if (hi === lo) return marks;
+    const best = better === 'low' ? lo : hi;
+    const worst = better === 'low' ? hi : lo;
+    return values.map(v => (v === best ? 'best' : (v === worst ? 'worst' : '')));
+}
+
+// メインデッキの1枚を外して入れ替えたデッキを作る（外すカードは名前で1枚だけ。見つからなければ null）
+function swapDeckCard(cards, removeName, addCard) {
+    const list = (cards || []).slice();
+    const idx = list.findIndex(c => c.name === removeName);
+    if (idx === -1 || !addCard) return null;
+    list.splice(idx, 1);
+    list.push(addCard);
+    return list;
+}
+
+// 入れ替える前と後のデッキで、変わる項目を並べる（引ける確率やマナカーブのようにすぐ計算できるものだけ）。
+// 枚数が変わる枠ごとに「枚数」と「4ターン目までに引ける確率」、土地が変わるなら初手の土地、それと平均マナ総量。
+// 行: { label, before, after, format: 'count' | 'percent' | 'decimal', better: 'high' | 'low' | '', status }
+const SWAP_PREVIEW_TURN = 4;
+function buildSwapPreview(commander, before, after) {
+    const rows = [];
+    const countsBefore = countDeckRoles(commander, before);
+    const countsAfter = countDeckRoles(commander, after);
+    const seen = 7 + SWAP_PREVIEW_TURN;
+    Object.keys(archetypeConfig).forEach(key => {
+        if (countsBefore[key] === countsAfter[key]) return;
+        const conf = archetypeConfig[key];
+        rows.push({ label: conf.label + 'の枚数 <small>推奨 ' + conf.min + '-' + conf.max + '</small>', before: countsBefore[key], after: countsAfter[key], format: 'count', better: '', status: archetypeStatus(countsAfter[key], conf) });
+        rows.push({
+            label: conf.label + 'を' + SWAP_PREVIEW_TURN + 'ターン目までに引ける',
+            before: drawOdds(before.length, countRole(before, key), seen, 1), after: drawOdds(after.length, countRole(after, key), seen, 1),
+            format: 'percent', better: 'high'
+        });
+    });
+    const landsBefore = countRole(before, 'land');
+    const landsAfter = countRole(after, 'land');
+    if (landsBefore !== landsAfter) {
+        rows.push({ label: '初手の土地が 2〜4枚', before: drawOdds(before.length, landsBefore, 7, 2, 4), after: drawOdds(after.length, landsAfter, 7, 2, 4), format: 'percent', better: 'high' });
+        rows.push({ label: '初手の土地が 0〜1枚', before: drawOdds(before.length, landsBefore, 7, 0, 1), after: drawOdds(after.length, landsAfter, 7, 0, 1), format: 'percent', better: 'low' });
+    }
+    rows.push({ label: '平均マナ総量 <small>土地除く</small>', before: summarizeNonLands(before).averageCmc, after: summarizeNonLands(after).averageCmc, format: 'decimal', better: '' });
+    return rows;
 }
 
 // マナカーブの区分（0〜5 と 6以上）
