@@ -1239,3 +1239,25 @@ function rankSwapTargets(commander, deck, candidate, opts) {
     });
     return results.sort((a, b) => b.score - a.score);
 }
+
+// デッキリスト（テキスト）2つの違いの大きさ。入れたカードと抜いたカードの枚数の、多いほう（1枚の入れ替えは 1）。
+// 1行目の統率者も1枚として数える
+function deckListChangeCount(beforeText, afterText) {
+    const countsOf = (text) => {
+        const counts = new Map();
+        String(text || '').split('\n').map(l => l.trim()).filter(l => l.length > 0).forEach(line => {
+            const m = line.match(/^(\d+)\s+(.+)$/);
+            const name = (m ? m[2] : line).trim();
+            const n = m ? Math.max(1, Math.min(99, parseInt(m[1], 10))) : 1;
+            counts.set(name, (counts.get(name) || 0) + n);
+        });
+        return counts;
+    };
+    const a = countsOf(beforeText);
+    const b = countsOf(afterText);
+    let added = 0;
+    let removed = 0;
+    b.forEach((n, name) => { added += Math.max(0, n - (a.get(name) || 0)); });
+    a.forEach((n, name) => { removed += Math.max(0, n - (b.get(name) || 0)); });
+    return Math.max(added, removed);
+}

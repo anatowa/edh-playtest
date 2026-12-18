@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const { loadApp } = require('./helpers/load-app');
 
 const app = loadApp(['core', 'card-data']);
-const { estimateBracket, isExtraTurnCard, isMassLandDenialCard, bracketLabelOf, diffDeckCards, buildSwapPreview, createSafeCardObject } =
-    app('estimateBracket', 'isExtraTurnCard', 'isMassLandDenialCard', 'bracketLabelOf', 'diffDeckCards', 'buildSwapPreview', 'createSafeCardObject');
+const { estimateBracket, isExtraTurnCard, isMassLandDenialCard, bracketLabelOf, diffDeckCards, buildSwapPreview, createSafeCardObject, deckListChangeCount } =
+    app('estimateBracket', 'isExtraTurnCard', 'isMassLandDenialCard', 'bracketLabelOf', 'diffDeckCards', 'buildSwapPreview', 'createSafeCardObject', 'deckListChangeCount');
 
 // ルール文は Scryfall のもの
 const ORACLE = {
@@ -128,4 +128,16 @@ test('入れ替え前後の比較: 後の統率者を別に渡すと、枠の枚
     assert.ok(rows.some(r => r.format === 'count' && r.before === 2 && r.after === 3));
     // 省略すると前と同じ統率者で数えるので、枚数の行は出ない
     assert.ok(!buildSwapPreview(null, deck, deck).some(r => r.format === 'count'));
+});
+
+test('リストの違いの大きさ: 入れた枚数と抜いた枚数の多いほう。枚数の書き方や行の順番の違いは数えない', () => {
+    const base = '1 ビビ\n1 稲妻\n1 対抗呪文\n30 島';
+    assert.equal(deckListChangeCount(base, '1 ビビ\n30 島\n対抗呪文\n1 稲妻'), 0);
+    // 1枚の入れ替え
+    assert.equal(deckListChangeCount(base, '1 ビビ\n1 稲妻\n1 渦まく知識\n30 島'), 1);
+    // 島を5枚減らして2枚足す
+    assert.equal(deckListChangeCount(base, '1 ビビ\n1 稲妻\n1 対抗呪文\n25 島\n1 山\n1 森'), 5);
+    // 統率者の交代も数える
+    assert.equal(deckListChangeCount(base, '1 ジェイス\n1 稲妻\n1 対抗呪文\n30 島'), 1);
+    assert.equal(deckListChangeCount('', base), 33);
 });

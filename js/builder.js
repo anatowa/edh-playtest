@@ -88,6 +88,11 @@ function renderSwapSuggestions(candidateName) {
         box.innerHTML = head + '<div class="swap-suggest-empty">候補カードの情報が無いため、おすすめを計算できません</div>';
         return;
     }
+    const issue = candidateRuleIssueText(candidate);
+    if (issue) {
+        box.innerHTML = head + '<div class="swap-suggest-empty">このカードは入れると「' + escapeHtml(issue) + '」になるため、おすすめを出しません</div>';
+        return;
+    }
     const ranked = rankSwapTargets(masterCommander, masterDeck, candidate, { keepConditions: getKeepConditions(), gameChangerList: getGameChangerList() })
         .filter(r => r.score > 0.01).slice(0, SWAP_SUGGEST_COUNT);
     if (ranked.length === 0) {
@@ -201,14 +206,114 @@ function executeSwap(targetMainName) {
     const candidateInput = document.getElementById('candidateInput');
     if (!deckInput || !candidateInput) return;
 
+    lastDeckEdit = { deckId: currentDeckId, deck: deckInput.value, candidate: candidateInput.value };
     // メインから外したカードを候補枠へ、候補枠のカードをメインへ、1枚ずつ動かす（1行目は統率者なので対象にしない）
     let mainText = changeDeckListCount(deckInput.value, targetMainName, -1, true).text;
     let candText = changeDeckListCount(candidateInput.value, candidateName, -1, false).text;
     deckInput.value = changeDeckListCount(mainText, candidateName, 1, true).text;
     candidateInput.value = changeDeckListCount(candText, targetMainName, 1, false).text;
 
-    loadDeckData();
-    showToast("「" + targetMainName + "」を外し、「" + candidateName + "」に入れ替えました！");
+    reloadDeckKeepingScroll();
+    // 取り消せるようにする（おすすめから1回の操作で入れ替えられるので）
+    showDeckUndoBar('「' + targetMainName + '」を外し、「' + candidateName + '」に入れ替えました');
+}
+
+// -------------------------------------------------------------------------
+// 候補カード全体の入れ替えのおすすめ。候補カードごとに、外すと数値がいちばん良くなるメインのカードを出し、良い順に並べる
+// -------------------------------------------------------------------------
+let candidateSuggestSeq = 0;
+let candidateSuggestRows = [];
+
+function openCandidateSuggest() {
+    if (sharedDeckViewActive) return;
+    const modal = document.getElementById('candidateSuggestModal');
+    if (!modal) return;
+    modal.classList.add('show');
+    computeCandidateSuggest();
+}
+
+function closeCandidateSuggest() {
+    candidateSuggestSeq++;
+    const modal = document.getElementById('candidateSuggestModal');
+    if (modal) modal.classList.remove('show');
+}
+
+// 1枚ずつ計算して、そのつど並べ直す（候補が多いと時間がかかり、まとめて計算すると画面が固まるため）
+function computeCandidateSuggest() {
+    const seq = ++candidateSuggestSeq;
+    const seen = new Set();
+    const candidates = (candidateDeck || []).filter(c => {
+        if (seen.has(c.name)) return false;
+        seen.add(c.name);
+        return true;
+    });
+    candidateSuggestRows = [];
+    const opts = { keepConditions: getKeepConditions(), gameChangerList: getGameChangerList() };
+    const step = (i) => {
+        if (seq !== candidateSuggestSeq) return;
+        if (i >= candidates.length) { renderCandidateSuggest(candidates.length, candidates.length); return; }
+        const c = candidates[i];
+        const issue = candidateRuleIssueText(c);
+        const best = hasCardData(c) && !issue ? rankSwapTargets(masterCommander, masterDeck, c, opts)[0] : null;
+        candidateSuggestRows.push({ candidate: c.name, best: best || null, noData: !hasCardData(c), issue: issue });
+        renderCandidateSuggest(i + 1, candidates.length);
+        setTimeout(() => step(i + 1), 0);
+    };
+    renderCandidateSuggest(0, candidates.length);
+    setTimeout(() => step(0), 0);
+}
+
+function renderCandidateSuggest(done, total) {
+    const body = document.getElementById('candidateSuggestBody');
+    const sub = document.getElementById('candidateSuggestSub');
+    if (!body) return;
+    if (sub) sub.innerText = done < total ? '計算中… ' + done + ' / ' + total + '枚' : '候補 ' + total + '枚';
+    const good = candidateSuggestRows.filter(r => r.best && r.best.score > 0.01).sort((a, b) => b.best.score - a.best.score);
+    const rest = candidateSuggestRows.filter(r => !good.includes(r));
+    const chipsHtml = (changes) => '<span class="swap-chips">' + changes.map(c => '<i class="' + (c.good === true ? 'good' : (c.good === false ? 'bad' : '')) + '">' +
+        escapeHtml(c.label) + ' ' + COMPARE_ROW_TEXT[c.format](c.before) + '→' + COMPARE_ROW_TEXT[c.format](c.after) + '</i>').join('') + '</span>';
+    let html = '';
+    if (good.length > 0) {
+        html += good.map((r, i) => '<div class="cand-row">' +
+            '<span class="swap-rank">' + (i + 1) + '</span>' +
+            '<div class="cand-pair"><span class="cand-in">＋ ' + escapeHtml(r.candidate) + '</span><span class="cand-out">− ' + escapeHtml(r.best.name) + '</span></div>' +
+            chipsHtml(r.best.changes) +
+            '<div class="cand-actions">' +
+            '<button type="button" class="secondary-btn" data-act="preview" data-cand="' + escapeHtml(r.candidate) + '" data-out="' + escapeHtml(r.best.name) + '" title="入れ替えの小窓で、出せるマナなども含めた変化を見る">比べる</button>' +
+            '<button type="button" class="primary-btn" data-act="swap" data-cand="' + escapeHtml(r.candidate) + '" data-out="' + escapeHtml(r.best.name) + '" title="入れ替える（あとで取り消せます）">入れ替える</button>' +
+            '</div></div>').join('');
+    } else if (done >= total) {
+        html += '<div class="ver-empty">数値が良くなる入れ替えは見つかりませんでした。</div>';
+    }
+    if (rest.length > 0) {
+        html += '<div class="swap-group">おすすめが無い候補</div><div class="cand-rest">' +
+            rest.map(r => '<span class="ver-card">' + escapeHtml(r.candidate) + (r.issue ? ' <small class="cand-issue">' + escapeHtml(r.issue) + '</small>' : (r.noData ? ' <small>カード情報なし</small>' : '')) + '</span>').join('') + '</div>';
+    }
+    if (done < total) html += '<div class="ver-empty">計算中…</div>';
+    body.innerHTML = html;
+    body.querySelectorAll('button[data-act]').forEach(btn => {
+        const cand = btn.getAttribute('data-cand');
+        const out = btn.getAttribute('data-out');
+        btn.addEventListener('click', () => (btn.getAttribute('data-act') === 'swap' ? swapFromCandidateSuggest(cand, out) : previewFromCandidateSuggest(cand, out)));
+    });
+}
+
+// 候補カードをメインに入れると決まりごとに合わなくなるなら、その呼び名（固有色外・禁止カード・同名が複数など）。合うなら空文字
+function candidateRuleIssueText(candidate) {
+    if (!candidate) return '';
+    return ruleIssueLabelOf(findDeckRuleIssues(masterCommander, (masterDeck || []).concat([candidate])), candidate.name);
+}
+
+function previewFromCandidateSuggest(candidateName, targetName) {
+    closeCandidateSuggest();
+    openSwapModal(candidateName);
+    selectSwapTarget(targetName);
+}
+
+function swapFromCandidateSuggest(candidateName, targetName) {
+    closeCandidateSuggest();
+    currentCandidateToSwap = candidateName;
+    executeSwap(targetName);
 }
 
 // 直前の出し入れ（外す・候補へ・メインへ）を取り消すための控え。{ deckId, deck, candidate }
@@ -360,6 +465,8 @@ function loadDeckData(opts) {
 
         currentFilterType = 'all';
         currentTagFilter = 'all';
+        // 前に適用したリストから大きく変わっていたら、変わる前のリストを版に残す
+        noteAppliedDeckList(currentDeckId, rawText, rawCandidateText);
         renderBuilderPreview();
         library = []; hand = []; battlefield = []; graveyard = []; exile = []; topPeekCards = [];
         if (migrateRoles) {
@@ -783,6 +890,7 @@ function renderBuilderPreview() {
         candidateSection.innerHTML = '<div class="preview-section-title candidate">' +
             '<span>📌 候補カード枠・検証用 (' + candidateDeck.length + '枚)</span>' +
             '<small>マナカーブやチェッカー、一人回しには含まれません</small>' +
+            (sharedDeckViewActive ? '' : '<button type="button" class="candidate-suggest-btn" onclick="openCandidateSuggest()" title="候補カードそれぞれについて、メインのどのカードと入れ替えると数値が良くなるかを計算し、良い順に並べます">⭐ 入れ替えのおすすめ</button>') +
             '</div>' +
             '<div class="preview-grid" id="candidatePreviewGrid"></div>';
         scrollArea.appendChild(candidateSection);

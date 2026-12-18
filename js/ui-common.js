@@ -72,6 +72,7 @@ const MODAL_CLOSERS = [
     ['attachModal', () => closeAttachModal()],
     ['tokenModal', () => closeTokenModal()],
     ['swapModal', () => closeSwapModal()],
+    ['candidateSuggestModal', () => closeCandidateSuggest()],
     ['tagModal', () => closeTagModal()],
     ['peekModal', () => closePeekModal()],
     ['searchModal', () => closeSearchModal()],

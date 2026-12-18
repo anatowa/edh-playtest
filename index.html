@@ -703,6 +703,23 @@
         </div>
     </div>
 
+    <!-- 候補カード全体の入れ替えのおすすめ -->
+    <div class="modal-overlay" id="candidateSuggestModal" onclick="if (event.target === this) closeCandidateSuggest()">
+        <div class="modal-card cand-modal">
+            <div class="modal-head">
+                <div>
+                    <b>⭐ 入れ替えのおすすめ</b>
+                    <div class="sub" id="candidateSuggestSub"></div>
+                </div>
+                <div class="head-actions">
+                    <button class="secondary-btn accent" onclick="closeCandidateSuggest()">閉じる</button>
+                </div>
+            </div>
+            <div class="modal-body cand-body" id="candidateSuggestBody"></div>
+            <div class="ver-foot">候補カードごとに、外すと数値（枠の推奨範囲・キープの条件を満たす初手の確率・平均マナ総量・ブラケットの目安）がいちばん良くなるメインのカードを出し、良い順に並べています。出せるマナは「比べる」で確かめてください</div>
+        </div>
+    </div>
+
     <!-- デッキの版 -->
     <div class="modal-overlay" id="deckVersionModal" onclick="if (event.target === this) closeDeckVersions()">
         <div class="modal-card ver-modal">

@@ -1,6 +1,7 @@
 // デッキの版。今のデッキのリストに名前を付けて残しておき、あとで今のリストと比べたり、その版に戻したりする。
+// 適用したときにリストが大きく変わっていたら、変わる前のリストを自動で版に残す。
 // 版は edh_deck_versions に、デッキの id ごとに新しい順で保存する（デッキ一覧 edh_decks_data の形式は変えない）。
-// 版: { id, name, savedAt, list, candidate, tags: { カード名: { roles, manaSources } } }
+// 版: { id, name, savedAt, list, candidate, tags: { カード名: { roles, manaSources } }, auto（自動で残した版なら true） }
 
 const DECK_VERSIONS_KEY = 'edh_deck_versions';
 // 版にはリストとタグしか入れないので1つ数 KB だが、際限なく増えないように上限を設ける
@@ -78,8 +79,16 @@ async function saveDeckVersion() {
     const defaultName = formatVersionDate(Date.now()) + ' の版';
     const input = await uiPrompt('今のデッキを版として保存', 'あとで見分けるための名前（例: 調整前、土地を減らす前）', defaultName);
     if (input === null) return;
-    // タグは手で直していることがあるので、リストに入っているカードの分だけ一緒に残す
-    const built = buildSavedDeckCards(deck, getCardCache());
+    const version = makeDeckVersion(deck, deck.list, deck.candidate, String(input).trim() || defaultName, false);
+    if (!storeDeckVersions(currentDeckId, [version].concat(versions))) return;
+    deckVersionSelectedId = version.id;
+    renderDeckVersions();
+    showToast('「' + version.name + '」を保存しました');
+}
+
+// 版を作る。タグは手で直していることがあるので、リストに入っているカードの分だけ一緒に残す
+function makeDeckVersion(deck, list, candidate, name, auto) {
+    const built = buildSavedDeckCards({ list: list, customCardData: deck.customCardData, rolesRuleVersion: deck.rolesRuleVersion }, getCardCache());
     const custom = deck.customCardData || {};
     const tags = {};
     (built.commander ? [built.commander] : []).concat(built.cards).forEach(c => {
@@ -89,16 +98,51 @@ async function saveDeckVersion() {
     });
     const version = {
         id: 'v_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        name: String(input).trim() || defaultName,
+        name: name,
         savedAt: Date.now(),
-        list: deck.list,
-        candidate: deck.candidate || '',
+        list: list,
+        candidate: candidate || '',
         tags: tags
     };
-    if (!storeDeckVersions(currentDeckId, [version].concat(versions))) return;
-    deckVersionSelectedId = version.id;
-    renderDeckVersions();
-    showToast('「' + version.name + '」を保存しました');
+    if (auto) version.auto = true;
+    return version;
+}
+
+// -------------------------------------------------------------------------
+// 版の自動保存
+// -------------------------------------------------------------------------
+// 最後に適用したリスト（デッキごと。このページを開いている間だけ覚える）
+const deckAppliedLists = new Map();
+// 一度にこの枚数以上（入れた・抜いたの多いほう）変わったら、変わる前のリストを残す
+const DECK_VERSION_AUTO_THRESHOLD = 5;
+// 自動で残す版はデッキごとにこの数まで。超えたら古い自動の版から消す（手で保存した版は消さない）
+const DECK_VERSIONS_AUTO_MAX = 5;
+
+// デッキを適用したときに呼ぶ。前に適用したリストから大きく変わっていたら、前のリストを版に残す
+function noteAppliedDeckList(deckId, list, candidate) {
+    if (sharedDeckViewActive || !deckId || !decksData[deckId]) return;
+    const prev = deckAppliedLists.get(deckId);
+    deckAppliedLists.set(deckId, { list: list, candidate: candidate });
+    if (!prev || prev.list === list) return;
+    const changed = deckListChangeCount(prev.list, list);
+    if (changed < DECK_VERSION_AUTO_THRESHOLD) return;
+    autoSaveDeckVersion(deckId, prev, changed);
+}
+
+function autoSaveDeckVersion(deckId, prev, changed) {
+    const deck = decksData[deckId];
+    let versions = getDeckVersions(deckId);
+    // 同じリストの版がもうあれば残さない（版に戻して「元に戻す」を押したときなどに、同じ版が増えないように）
+    if (versions.some(v => v.list === prev.list)) return;
+    const autos = versions.filter(v => v.auto);
+    if (autos.length >= DECK_VERSIONS_AUTO_MAX) {
+        const oldest = autos[autos.length - 1];
+        versions = versions.filter(v => v.id !== oldest.id);
+    }
+    if (versions.length >= DECK_VERSIONS_MAX) return;
+    const name = '自動: ' + changed + '枚変わる前（' + formatVersionDate(Date.now()) + '）';
+    if (!storeDeckVersions(deckId, [makeDeckVersion(deck, prev.list, prev.candidate, name, true)].concat(versions))) return;
+    showToast('リストが ' + changed + '枚変わったので、変わる前のリストを版に残しました（🕘 から比べたり戻したりできます）');
 }
 
 async function deleteDeckVersion(id) {
@@ -186,7 +230,7 @@ function renderDeckVersions() {
                 : '今と比べて <i class="ver-add">+' + add + '</i> <i class="ver-rem">−' + rem + '</i>';
             return '<div class="ver-item' + (v.id === deckVersionSelectedId ? ' active' : '') + '" data-id="' + escapeHtml(v.id) + '">' +
                 '<button type="button" class="ver-main" title="今のリストと比べる">' +
-                '<b>' + escapeHtml(v.name) + '</b>' +
+                '<b>' + (v.auto ? '<span class="ver-auto" title="大きく変わる前のリストを自動で残した版です">自動</span>' : '') + escapeHtml(v.name.replace(/^自動: /, '')) + '</b>' +
                 '<small>' + formatVersionDate(v.savedAt) + ' ・ ' + ((built.commander ? 1 : 0) + built.cards.length) + '枚</small>' +
                 '<span class="ver-delta">' + delta + '</span></button>' +
                 '<div class="ver-actions">' +
