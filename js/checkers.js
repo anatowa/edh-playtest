@@ -1,10 +1,73 @@
 // デッキの診断表示。
-// ブラケットの目安、マナベース、アーキタイプ別の役割枚数、引ける確率、マナカーブ。各パネルは見出しのクリックで開閉できる。
+// ブラケットの目安、マナベース、アーキタイプ別の役割枚数、引ける確率、マナカーブ。
+// パネルはタブで切り替えて見る（縦に全部並べるとカード一覧が遠くなるため）。「すべて」のタブでは全部を並べ、見出しのクリックで開閉できる。
 
 // 開閉できる分析パネル。閉じたパネルは localStorage に覚えておき、描き直しや次に開いたときも閉じたままにする
 const ANALYSIS_PANEL_IDS = ['bracketPanel', 'archetypeCheckerPanel', 'drawOddsPanel', 'manabaseCheckerPanel', 'manaCurvePanel', 'manaSimPanel'];
 const ANALYSIS_COLLAPSED_KEY = 'edh_analysis_collapsed';
 let analysisCollapsed = null;
+
+// 分析のタブ。概要は各パネルの要点だけを並べる。all は全パネルを並べる
+const ANALYSIS_TABS = [
+    { key: 'overview', label: '概要', title: '各パネルの要点だけを並べます' },
+    { key: 'roles', label: 'ブラケット・枠', title: 'ブラケットの目安と、アーキタイプ枠チェッカー' },
+    { key: 'odds', label: '引ける確率', title: '枠や種別ごとの引ける確率と、初手の土地・キープの確率' },
+    { key: 'mana', label: 'マナ', title: 'マナベース、マナカーブ、ターン別の出せるマナ' },
+    { key: 'all', label: 'すべて', title: 'すべてのパネルを並べます（見出しのクリックで開閉できます）' }
+];
+// パネルがどのタブに入るか
+const ANALYSIS_PANEL_TAB = {
+    bracketPanel: 'roles', archetypeCheckerPanel: 'roles', drawOddsPanel: 'odds',
+    manabaseCheckerPanel: 'mana', manaCurvePanel: 'mana', manaSimPanel: 'mana'
+};
+// 概要に並べる順と呼び名
+const ANALYSIS_OVERVIEW_ROWS = [
+    ['bracketPanel', '🏷️ ブラケット'], ['archetypeCheckerPanel', '📊 枠'], ['drawOddsPanel', '🎯 引ける確率'],
+    ['manabaseCheckerPanel', '🧪 マナベース'], ['manaCurvePanel', '📈 マナカーブ'], ['manaSimPanel', '⚡ 出せるマナ']
+];
+const ANALYSIS_TAB_KEY = 'edh_analysis_tab';
+let analysisTab = null;
+
+function getAnalysisTab() {
+    if (analysisTab) return analysisTab;
+    let saved = '';
+    try { saved = localStorage.getItem(ANALYSIS_TAB_KEY) || ''; } catch (e) { saved = ''; }
+    analysisTab = ANALYSIS_TABS.some(t => t.key === saved) ? saved : 'overview';
+    return analysisTab;
+}
+
+function setAnalysisTab(key) {
+    if (!ANALYSIS_TABS.some(t => t.key === key)) return;
+    analysisTab = key;
+    try { localStorage.setItem(ANALYSIS_TAB_KEY, key); } catch (e) { /* 保存できなくても切り替えはできる */ }
+    applyAnalysisTab();
+}
+
+function analysisTabsHtml() {
+    return '<div class="analysis-tabs" id="analysisTabs" role="tablist" aria-label="分析の表示">' +
+        ANALYSIS_TABS.map(t => '<button type="button" class="analysis-tab" role="tab" data-tab="' + t.key + '" title="' + t.title + '" onclick="setAnalysisTab(\'' + t.key + '\')">' + t.label + '</button>').join('') +
+        '</div>';
+}
+
+// 概要の箱。行を押すと、そのパネルのあるタブに移る。中身は setAnalysisSummary が入れる
+function analysisOverviewHtml() {
+    return '<div id="analysisOverview" class="analysis-panel analysis-overview">' +
+        ANALYSIS_OVERVIEW_ROWS.map(row => '<button type="button" class="overview-row" data-overview-for="' + row[0] + '" title="クリックで詳しく見る" onclick="setAnalysisTab(\'' + ANALYSIS_PANEL_TAB[row[0]] + '\')">' +
+            '<b>' + row[1] + '</b><span></span><i>›</i></button>').join('') +
+        '</div>';
+}
+
+function applyAnalysisTab() {
+    const tab = getAnalysisTab();
+    const layout = document.getElementById('analysisLayout');
+    if (layout) layout.dataset.tab = tab;
+    document.querySelectorAll('#analysisTabs .analysis-tab').forEach(btn => {
+        const on = btn.dataset.tab === tab;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    applyAnalysisCollapse();
+}
 
 function getAnalysisCollapsed() {
     if (analysisCollapsed) return analysisCollapsed;
@@ -24,6 +87,8 @@ function analysisTitleHtml(panelId, labelHtml, extraHtml, labelTitle) {
 }
 
 function toggleAnalysisPanel(event, panelId) {
+    // 開閉できるのは、全部を並べる「すべて」のタブだけ
+    if (getAnalysisTab() !== 'all') return;
     // 見出しの中のボタンや選択欄の操作では開閉しない
     if (event && event.target && event.target.closest && event.target.closest('button, select, a')) return;
     if (event && event.type === 'keydown') event.preventDefault();
@@ -36,19 +101,31 @@ function toggleAnalysisPanel(event, panelId) {
 
 function applyAnalysisCollapse() {
     const collapsed = getAnalysisCollapsed();
+    // タブで1つずつ見ているときは、閉じたパネルも開いて見せる
+    const canCollapse = getAnalysisTab() === 'all';
     ANALYSIS_PANEL_IDS.forEach(id => {
         const panel = document.getElementById(id);
         if (!panel) return;
-        panel.classList.toggle('collapsed', collapsed.has(id));
+        const closed = canCollapse && collapsed.has(id);
+        panel.classList.toggle('collapsed', closed);
         const title = panel.querySelector('.analysis-title.toggle');
-        if (title) title.setAttribute('aria-expanded', collapsed.has(id) ? 'false' : 'true');
+        if (!title) return;
+        title.setAttribute('aria-expanded', closed ? 'false' : 'true');
+        title.title = canCollapse ? 'クリックで開閉' : '';
+        title.tabIndex = canCollapse ? 0 : -1;
     });
 }
 
-// 閉じたときに見出しの横に出す要点
-function setAnalysisSummary(panelId, text) {
+// 閉じたときに見出しの横に出す要点。概要のタブにも同じ文を出す。
+// tone が 'warn' なら概要で目立たせる。text が空なら、概要の行ごと隠す（そのパネルが出ないデッキ）
+function setAnalysisSummary(panelId, text, tone) {
     const el = document.querySelector('[data-summary-for="' + panelId + '"]');
     if (el) el.innerText = text;
+    const row = document.querySelector('[data-overview-for="' + panelId + '"]');
+    if (!row) return;
+    row.hidden = !text;
+    row.classList.toggle('warn', tone === 'warn');
+    row.querySelector('span').innerText = text;
 }
 
 function renderManabaseChecker(allCards) {
@@ -59,6 +136,7 @@ function renderManabaseChecker(allCards) {
 
     if (!masterCommander) {
         panel.style.display = 'none';
+        setAnalysisSummary('manabaseCheckerPanel', '');
         return;
     }
 
@@ -133,8 +211,11 @@ function renderManabaseChecker(allCards) {
         grid.appendChild(item);
     }
 
-    setAnalysisSummary('manabaseCheckerPanel', shortColors.length ? '要ソース: ' + shortColors.join('・') : 'すべて適正');
-    if (displayedCount === 0) panel.style.display = 'none';
+    setAnalysisSummary('manabaseCheckerPanel', shortColors.length ? '要ソース: ' + shortColors.join('・') : 'すべて適正', shortColors.length ? 'warn' : '');
+    if (displayedCount === 0) {
+        panel.style.display = 'none';
+        setAnalysisSummary('manabaseCheckerPanel', '');
+    }
     else panel.style.display = 'flex';
 }
 
@@ -157,9 +238,13 @@ function renderArchetypeChecker() {
     if (infoEl) infoEl.innerText = '自動推定 ― 🏷️タグで修正できます ／ 総枚数: ' + totalCards + '枚';
 
     const statuses = Object.keys(archetypeConfig).map(key => archetypeStatus(counts[key] || 0, archetypeConfig[key]));
-    const under = statuses.filter(s => s === 'under').length;
-    const over = statuses.filter(s => s === 'over').length;
-    setAnalysisSummary('archetypeCheckerPanel', under + over === 0 ? 'すべて適正' : [under ? '不足 ' + under + '枠' : '', over ? '多め ' + over + '枠' : ''].filter(Boolean).join(' ／ '));
+    // 要点には、どの枠が足りないか・多いかを名前で出す
+    const namesOf = (want) => Object.keys(archetypeConfig).filter((key, i) => statuses[i] === want).map(key => archetypeConfig[key].label);
+    const under = namesOf('under');
+    const over = namesOf('over');
+    setAnalysisSummary('archetypeCheckerPanel', under.length + over.length === 0 ? 'すべて適正'
+        : [under.length ? '不足: ' + under.join('・') : '', over.length ? '多め: ' + over.join('・') : ''].filter(Boolean).join(' ／ '),
+        under.length ? 'warn' : '');
 
     for (let key in archetypeConfig) {
         let conf = archetypeConfig[key];
@@ -237,7 +322,9 @@ function renderDrawOdds() {
     if (note) {
         const lands = countRole(deck, 'land');
         const dist = buildHitDistribution(deck.length, lands, 7);
-        setAnalysisSummary('drawOddsPanel', '初手の土地 2〜4枚 ' + percentText(drawOdds(deck.length, lands, 7, 2, 4)));
+        const keepConds = getKeepConditions();
+        setAnalysisSummary('drawOddsPanel', '初手の土地 2〜4枚 ' + percentText(drawOdds(deck.length, lands, 7, 2, 4)) +
+            (keepConds.length ? ' ／ キープできる初手 ' + percentText(buildKeepChances(deck, keepConds, colorIdentityMaskOf(masterCommander))[0].cumulative) : ''));
         note.innerHTML = '<div class="odds-note-line">初手7枚の土地の枚数　2〜4枚: <b>' + percentText(drawOdds(deck.length, lands, 7, 2, 4)) + '</b></div>' +
             '<div class="odds-dist">' + dist.map((p, i) => '<div class="odds-dist-col' + (i >= 2 && i <= 4 ? ' good' : '') + '" title="初手7枚に土地がちょうど' + i + '枚ある確率">' +
                 '<span class="l">' + i + '枚</span><span class="v">' + finePercentText(p) + '</span></div>').join('') + '</div>' +
@@ -359,7 +446,7 @@ function renderBracketChecker() {
     const r = estimateBracket(masterCommander, masterDeck, getGameChangerList());
     const label = bracketLabelOf(r.min);
     const name = r.min <= 2 ? COMMANDER_BRACKET_NAMES[1] + ' / ' + COMMANDER_BRACKET_NAMES[2] : COMMANDER_BRACKET_NAMES[r.min];
-    setAnalysisSummary('bracketPanel', 'ブラケット ' + label + (r.listReady ? '' : '（Game Changer 未確認）'));
+    setAnalysisSummary('bracketPanel', label + '（' + name + '）' + (r.listReady ? ' ／ Game Changer ' + r.gameChangers.length + '枚' : ' ／ Game Changer 未確認'));
 
     const namesHtml = (names) => '<span class="bracket-names">' + names.map(escapeHtml).join('、') + '</span>';
     let reasons = r.reasons.map(x => '<div class="bracket-reason"><span class="bracket-lv lv' + x.level + '">' + bracketLabelOf(x.level) + '</span>' +

@@ -806,9 +806,11 @@ function renderBuilderPreview() {
         cmdSection.innerHTML = '<div class="preview-section-title"><span>' + (showCommander ? '👑 統率者' : '📊 デッキ分析') + '</span></div>' +
             '<div class="commander-row">' +
             '<div id="commanderPreviewGrid"></div>' +
-            // 2列の格子に並べる。左は「何が何枚あり、どれくらい引けるか」、右は「マナが足りるか」。
+            // 分析はタブで切り替える。全部を縦に並べると、カード一覧が何画面も下になるため
+            '<div class="analysis-area">' + analysisTabsHtml() +
+            // 「すべて」のタブでは2列の格子に並べる。左は「何が何枚あり、どれくらい引けるか」、右は「マナが足りるか」。
             // ターン別の出せるマナは表が多く縦に長いので、いちばん下に横長に置き、グラフと表を横に並べる
-            '<div class="analysis-layout">' +
+            '<div class="analysis-layout" id="analysisLayout">' + analysisOverviewHtml() +
             // ブラケットの目安は短いので、いちばん上に横長に置く
             '<div id="bracketPanel" class="analysis-panel full">' +
             analysisTitleHtml('bracketPanel', '🏷️ ブラケットの目安', '', 'Game Changer の枚数などから、このデッキが入れる最低のブラケット（統率者戦のパワー帯）を見積もります') +
@@ -844,13 +846,14 @@ function renderBuilderPreview() {
             '</div>' +
             '</div>' +
             '</div>' +
+            '</div>' +
             '</div>';
         scrollArea.appendChild(cmdSection);
         const cmdGrid = cmdSection.querySelector('#commanderPreviewGrid');
         if (showCommander) cmdGrid.appendChild(createCardWrapperElement(showCommander, false, issueTextOf(showCommander)));
         else cmdGrid.style.display = 'none';
         
-        applyAnalysisCollapse();
+        applyAnalysisTab();
         renderBracketChecker();
         renderArchetypeChecker();
         renderManabaseChecker(masterDeck);

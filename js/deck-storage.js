@@ -249,6 +249,51 @@ function copyCandidateList() {
     });
 }
 
+// デッキの欄の「その他」のメニュー。たまに使う操作（名前の変更、共有、書き出し・読込、削除、全データのバックアップ）をまとめている
+function isDeckMenuOpen() {
+    const menu = document.getElementById('deckMenu');
+    return !!menu && !menu.hidden;
+}
+
+function toggleDeckMenu() {
+    if (isDeckMenuOpen()) { closeDeckMenu(); return; }
+    const menu = document.getElementById('deckMenu');
+    const btn = document.getElementById('deckMenuBtn');
+    if (!menu || !btn) return;
+    menu.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    const first = menu.querySelector('.deck-menu-item');
+    if (first) first.focus();
+}
+
+function closeDeckMenu() {
+    const menu = document.getElementById('deckMenu');
+    const btn = document.getElementById('deckMenuBtn');
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+// メニューの外を押したら閉じる（main.js で document の click に付ける）
+function closeDeckMenuOnOutsideClick(event) {
+    if (!isDeckMenuOpen()) return;
+    if (event.target && event.target.closest && event.target.closest('.deck-menu-wrap')) return;
+    closeDeckMenu();
+}
+
+function runDeckMenuItem(action) {
+    closeDeckMenu();
+    action();
+}
+
+function pickDeckImportFile() {
+    document.getElementById('importFileElem').click();
+}
+
+function pickBackupFile() {
+    document.getElementById('backupFileElem').click();
+}
+
 function exportDeckFile() {
     saveDecksToStorage();
     if (!currentDeckId || !decksData[currentDeckId]) return;

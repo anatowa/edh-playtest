@@ -61,6 +61,7 @@ async function restoreBackupText(text, fileName) {
         localStorage.setItem(DECK_VERSIONS_KEY, JSON.stringify(versions.versions));
         if (Array.isArray(data.edh_keep_conditions)) localStorage.setItem(KEEP_CONDITIONS_KEY, JSON.stringify(normalizeKeepConditions(data.edh_keep_conditions)));
         if (Array.isArray(data.edh_analysis_collapsed)) localStorage.setItem(ANALYSIS_COLLAPSED_KEY, JSON.stringify(data.edh_analysis_collapsed.filter(id => ANALYSIS_PANEL_IDS.includes(id))));
+        if (ANALYSIS_TABS.some(t => t.key === data.edh_analysis_tab)) localStorage.setItem(ANALYSIS_TAB_KEY, data.edh_analysis_tab);
     } catch (e) {
         showToast('一部を保存できませんでした（ブラウザの保存領域がいっぱいです）', 'warn');
     }
@@ -68,6 +69,7 @@ async function restoreBackupText(text, fileName) {
     // 覚えている設定を捨てて、読み直させる
     keepConditions = null;
     analysisCollapsed = null;
+    analysisTab = null;
     if (data.edh_card_search_mode === 'name' || data.edh_card_search_mode === 'text') setCardSearchMode(data.edh_card_search_mode);
 
     updateDeckSelectorOptions(currentDeckId);

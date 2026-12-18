@@ -47,12 +47,12 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 | `scryfall.js` | Scryfall API への問い合わせ | 触らない |
 | `ui-common.js` | ダイアログ、モーダル判定、トースト、ホバープレビュー、タブ切り替え | 触る |
 | `card-viewer.js` | カード画像の拡大ビューア | 触る |
-| `deck-storage.js` | デッキの保存・切り替え・書き出し・読み込み | 触る |
+| `deck-storage.js` | デッキの保存・切り替え・書き出し・読み込み、デッキの欄の「その他」のメニュー | 触る |
 | `deck-share.js` | デッキの共有 URL（リストを圧縮して `#deck=...` に入れる。作成、短縮、共有 URL で開いたときの見るだけの表示） | 触る |
 | `card-search.js` | カード検索と、デッキへの追加。足りない枠を埋めるカードを探す小窓 | 触る |
 | `builder.js` | デッキ構築画面（読み込み、一覧、絞り込み、役割タグ、入れ替えと、入れ替えのおすすめ） | 触る |
 | `image-assign.js` | カード画像・データの割り当て、未取得カードの一括取得 | 触る |
-| `checkers.js` | ブラケットの目安・マナベース・アーキタイプ・引ける確率・マナカーブの表示 | 触る |
+| `checkers.js` | 分析のタブと概要、ブラケットの目安・マナベース・アーキタイプ・引ける確率・マナカーブの表示 | 触る |
 | `opening-hand.js` | 初手7枚の確認と、キープの条件・条件を満たす手札になる確率、その手札で数ターン進めてみる表示 | 触る |
 | `mana-sim.js` | ターン別の出せるマナと、統率者を唱えられるターンの計算（カードの分類とシミュレーション。1回だけ回してターンごとの出来事を記録することもできる） | 触らない |
 | `mana-sim-ui.js` | そのグラフと、前提を説明する小窓 | 触る |
@@ -88,7 +88,8 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
   - `edh_decks_data`: デッキ一覧（デッキ名、リスト、候補、カードごとの設定）。書き込みは `persistDecksData`（`deck-storage.js`）を通す。共有 URL で開いたデッキの表示中は保存しない
   - `edh_card_data_cache_v1`: カード情報のキャッシュ
   - `edh_card_search_mode`: 検索モード
-  - `edh_analysis_collapsed`: デッキ構築の分析パネルのうち、閉じているもの（パネルの id の配列）
+  - `edh_analysis_collapsed`: デッキ構築の分析パネルのうち、閉じているもの（パネルの id の配列）。「すべて」のタブで使う
+  - `edh_analysis_tab`: デッキ構築の分析で選んでいるタブ（`overview` / `roles` / `odds` / `mana` / `all`。無ければ `overview`）
   - `edh_deck_versions`: デッキの版（デッキの id ごとに、新しい順の配列。版はリスト・候補・カードごとのタグと、自動で残した版の印 `auto`）。デッキを削除すると、そのデッキの版も消す
   - `edh_keep_conditions`: キープの条件（`{ by: 'role' | 'type' | 'colors', key, min, max }` の配列。`colors` は「土地で統率者の色をすべて出せる」。デッキをまたいで1つ）
   - `edh_game_changers`: Scryfall から取った Game Changer の一覧（英語名とルール文、取得した日時）。ブラケットの目安に使い、1週間たったら取り直す

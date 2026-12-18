@@ -1267,7 +1267,7 @@ function deckListChangeCount(beforeText, afterText) {
 // =========================================================================
 // バックアップに入れる localStorage のキー。Game Changer の一覧は取り直せるので入れない。
 // 価格調査のデータ（中継の合言葉を含む）も入れない
-const BACKUP_KEYS = ['edh_decks_data', 'edh_deck_versions', 'edh_keep_conditions', 'edh_analysis_collapsed', 'edh_card_search_mode', 'edh_card_data_cache_v1'];
+const BACKUP_KEYS = ['edh_decks_data', 'edh_deck_versions', 'edh_keep_conditions', 'edh_analysis_collapsed', 'edh_analysis_tab', 'edh_card_search_mode', 'edh_card_data_cache_v1'];
 const BACKUP_APP_ID = 'edh-playtest';
 const BACKUP_FORMAT_VERSION = 1;
 

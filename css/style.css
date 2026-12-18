@@ -550,7 +550,8 @@ body.shared-view .builder-sidebar { display: none; }
 .commander-row #commanderPreviewGrid .card-wrapper { border-color: rgba(226, 184, 77, 0.55); box-shadow: 0 0 0 1px rgba(226, 184, 77, 0.15); }
 /* 分析パネルの格子。左の列は枠の枚数と引ける確率、右の列はマナ（色・カーブ）。段ごとに左右の高さがそろう。
    ターン別の出せるマナは2列ぶんの幅を使う。幅が足りないときは1列にする */
-.analysis-layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 10px; flex: 1 1 600px; min-width: 0; align-items: stretch; }
+.analysis-area { flex: 1 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.analysis-layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 10px; min-width: 0; align-items: stretch; }
 .analysis-layout > .analysis-panel { min-width: 0; box-sizing: border-box; }
 .analysis-layout > .analysis-panel.wide,
 .analysis-layout > .analysis-panel.full { grid-column: 1 / -1; }
@@ -560,6 +561,38 @@ body.shared-view .builder-sidebar { display: none; }
     .analysis-layout { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3.2fr); }
     .analysis-layout > .analysis-panel.wide { grid-column: 3; grid-row: 2 / span 2; }
 }
+/* 分析のタブ。全部を縦に並べるとカード一覧が遠くなるので、1つずつ切り替えて見る */
+.analysis-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.analysis-tab { font: inherit; font-size: 12px; font-weight: 700; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); cursor: pointer; white-space: nowrap; }
+.analysis-tab:hover { color: #fff; border-color: var(--border-strong); }
+.analysis-tab.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+/* 選んだタブのパネルだけを出す。「すべて」では概要を隠して、全パネルを格子に並べる。
+   パネルは描くたびに style で display を付けるので、それより優先させる */
+.analysis-layout[data-tab="all"] > .analysis-overview { display: none; }
+.analysis-layout[data-tab="overview"] > .analysis-panel:not(.analysis-overview),
+.analysis-layout[data-tab="roles"] > .analysis-panel:not(#bracketPanel):not(#archetypeCheckerPanel),
+.analysis-layout[data-tab="odds"] > .analysis-panel:not(#drawOddsPanel),
+.analysis-layout[data-tab="mana"] > .analysis-panel:not(#manabaseCheckerPanel):not(#manaCurvePanel):not(#manaSimPanel) { display: none !important; }
+/* タブで見るときは横幅いっぱいに置く（data-tab が付く前や、古いスクリプトと組み合わさったときは今までの格子のまま）。マナのタブだけ、マナベースとマナカーブを横に並べる */
+.analysis-layout[data-tab]:not([data-tab="all"]) > .analysis-panel { grid-column: 1 / -1; grid-row: auto; }
+.analysis-layout[data-tab="mana"] > #manabaseCheckerPanel,
+.analysis-layout[data-tab="mana"] > #manaCurvePanel { grid-column: auto; }
+@media (min-width: 1700px) { .analysis-layout[data-tab="mana"] > #manaSimPanel { grid-column: 3; } }
+.analysis-layout[data-tab="odds"] > #drawOddsPanel { max-width: 760px; }
+/* タブで見るときは開閉しないので、開閉の印を出さない */
+.analysis-layout[data-tab]:not([data-tab="all"]) .analysis-title.toggle { cursor: default; }
+.analysis-layout[data-tab]:not([data-tab="all"]) .analysis-chevron { display: none; }
+/* 概要: パネルごとに要点を1行。押すとそのタブに移る */
+.analysis-overview { gap: 0; padding: 4px 6px; }
+.overview-row { display: flex; align-items: baseline; gap: 12px; width: 100%; font: inherit; text-align: left; padding: 7px 8px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); cursor: pointer; }
+.overview-row:last-child { border-bottom: 0; }
+.overview-row[hidden] { display: none; }
+.overview-row:hover { background: var(--surface-2); }
+.overview-row b { flex: none; width: 118px; font-size: 12px; color: #fff; }
+.overview-row span { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.overview-row.warn span { color: #ff9c9c; }
+.overview-row i { flex: none; font-style: normal; color: var(--muted); }
+@media (max-width: 560px) { .overview-row { flex-wrap: wrap; gap: 2px 8px; } .overview-row b { width: auto; } .overview-row span { flex-basis: 100%; order: 3; } .overview-row i { margin-left: auto; } }
 /* ブラケットの目安: 左に大きく結果、右に理由と注意書き。狭いときは縦に並べる */
 .bracket-body { display: flex; gap: 12px; align-items: flex-start; }
 .bracket-badge { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 92px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--bracket-color, var(--border)); background: color-mix(in srgb, var(--bracket-color, transparent) 14%, transparent); }
@@ -2483,11 +2516,21 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .tab-btn.manual-link { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* 全データのバックアップと復元 */
-/* デッキ1つの書き出し・読込の行。名前が長いので余白を詰め、入りきらない幅では折り返す */
-.deck-file-row { flex-wrap: wrap; gap: 4px; }
-.deck-file-row .secondary-btn { padding: 6px 6px; }
-.backup-row { align-items: center; }
-.backup-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+/* デッキの欄の操作の行と、「その他」のメニュー */
+.deck-selector-row select { flex: 1; min-width: 0; }
+.deck-action-row .secondary-btn { padding: 6px 6px; }
+.deck-menu-wrap { position: relative; flex: 1; display: flex; }
+.deck-menu-wrap > .secondary-btn { flex: 1; }
+.deck-menu-wrap > .secondary-btn[aria-expanded="true"] { background: var(--surface-3); border-color: var(--accent); }
+.deck-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; width: min(290px, calc(100vw - 28px)); display: flex; flex-direction: column; padding: 6px; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); }
+.deck-menu[hidden] { display: none; }
+.deck-menu-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); padding: 6px 8px 3px; }
+.deck-menu-label:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 9px; }
+.deck-menu-item { display: flex; flex-direction: column; gap: 1px; font: inherit; text-align: left; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); cursor: pointer; }
+.deck-menu-item:hover, .deck-menu-item:focus-visible { background: var(--surface-3); outline: none; }
+.deck-menu-item b { font-size: 12.5px; font-weight: 600; }
+.deck-menu-item small { font-size: 10.5px; color: var(--text-dim); line-height: 1.45; }
+.deck-menu-item.danger b { color: var(--danger); }
 /* 足りない枠の「候補を探す」ボタンと、その結果の小窓 */
 .archetype-find-btn { align-self: flex-start; margin-top: 4px; font: inherit; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 5px; border: 1px solid var(--danger); background: var(--danger-soft); color: #ff9c9c; cursor: pointer; }
 .archetype-find-btn:hover { background: var(--danger); color: #fff; }

@@ -142,7 +142,7 @@ function autoSaveDeckVersion(deckId, prev, changed) {
     if (versions.length >= DECK_VERSIONS_MAX) return;
     const name = '自動: ' + changed + '枚変わる前（' + formatVersionDate(Date.now()) + '）';
     if (!storeDeckVersions(deckId, [makeDeckVersion(deck, prev.list, prev.candidate, name, true)].concat(versions))) return;
-    showToast('リストが ' + changed + '枚変わったので、変わる前のリストを版に残しました（🕘 から比べたり戻したりできます）');
+    showToast('リストが ' + changed + '枚変わったので、変わる前のリストを版に残しました（「🕘 版」から比べたり戻したりできます）');
 }
 
 async function deleteDeckVersion(id) {
