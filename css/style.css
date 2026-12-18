@@ -2481,3 +2481,18 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 
 /* 使い方のページへのリンク（タブと同じ見た目にそろえる） */
 .tab-btn.manual-link { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* 全データのバックアップと復元 */
+/* デッキ1つの書き出し・読込の行。名前が長いので余白を詰め、入りきらない幅では折り返す */
+.deck-file-row { flex-wrap: wrap; gap: 4px; }
+.deck-file-row .secondary-btn { padding: 6px 6px; }
+.backup-row { align-items: center; }
+.backup-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+/* 足りない枠の「候補を探す」ボタンと、その結果の小窓 */
+.archetype-find-btn { align-self: flex-start; margin-top: 4px; font: inherit; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 5px; border: 1px solid var(--danger); background: var(--danger-soft); color: #ff9c9c; cursor: pointer; }
+.archetype-find-btn:hover { background: var(--danger); color: #fff; }
+.modal-card.role-search-modal { width: min(720px, 96vw); max-height: 88vh; }
+.role-search-body { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; overflow-y: auto; }
+.role-search-body .search-results-head button { display: none; }
+.role-search-body .search-result-item.added { opacity: 0.45; }
+.role-search-body .search-result-item.added .sr-name::after { content: ' ✓ 追加済み'; color: var(--success); font-size: 10.5px; }

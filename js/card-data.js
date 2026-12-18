@@ -1261,3 +1261,128 @@ function deckListChangeCount(beforeText, afterText) {
     a.forEach((n, name) => { removed += Math.max(0, n - (b.get(name) || 0)); });
     return Math.max(added, removed);
 }
+
+// =========================================================================
+// 全データのバックアップと復元
+// =========================================================================
+// バックアップに入れる localStorage のキー。Game Changer の一覧は取り直せるので入れない。
+// 価格調査のデータ（中継の合言葉を含む）も入れない
+const BACKUP_KEYS = ['edh_decks_data', 'edh_deck_versions', 'edh_keep_conditions', 'edh_analysis_collapsed', 'edh_card_search_mode', 'edh_card_data_cache_v1'];
+const BACKUP_APP_ID = 'edh-playtest';
+const BACKUP_FORMAT_VERSION = 1;
+
+// 保存されている文字列（キー → 値。無いキーは null）から、バックアップの中身を作る。JSON でない値は文字列のまま入れる
+function buildBackupObject(stored, savedAt) {
+    const data = {};
+    BACKUP_KEYS.forEach(key => {
+        const raw = stored ? stored[key] : null;
+        if (raw === null || raw === undefined) return;
+        try { data[key] = JSON.parse(raw); } catch (e) { data[key] = String(raw); }
+    });
+    return { app: BACKUP_APP_ID, kind: 'backup', version: BACKUP_FORMAT_VERSION, savedAt: savedAt, data: data };
+}
+
+// バックアップのファイルの中身を読む。戻り値: { ok, data, savedAt, error }
+function parseBackupText(text) {
+    let obj = null;
+    try { obj = JSON.parse(String(text || '')); } catch (e) { return { ok: false, error: 'バックアップのファイルとして読めませんでした（JSON ではありません）' }; }
+    if (!obj || typeof obj !== 'object' || obj.app !== BACKUP_APP_ID || obj.kind !== 'backup' || !obj.data || typeof obj.data !== 'object') {
+        return { ok: false, error: 'このツールのバックアップのファイルではありません' };
+    }
+    if (typeof obj.version !== 'number' || obj.version > BACKUP_FORMAT_VERSION) {
+        return { ok: false, error: '新しい版のツールで作ったバックアップのため、読めません' };
+    }
+    return { ok: true, data: obj.data, savedAt: typeof obj.savedAt === 'number' ? obj.savedAt : 0 };
+}
+
+// バックアップのデッキ1つを、使える形にそろえる（壊れていたら null）
+function sanitizeBackupDeck(deck) {
+    if (!deck || typeof deck !== 'object' || typeof deck.list !== 'string') return null;
+    const out = { name: String(deck.name || '名前のないデッキ'), list: deck.list, candidate: typeof deck.candidate === 'string' ? deck.candidate : '' };
+    if (deck.customCardData && typeof deck.customCardData === 'object' && !Array.isArray(deck.customCardData)) out.customCardData = deck.customCardData;
+    if (typeof deck.rolesRuleVersion === 'number') out.rolesRuleVersion = deck.rolesRuleVersion;
+    return out;
+}
+
+// 今のデッキ一覧に、バックアップのデッキを足す（今のデッキは消さない・書き換えない）。
+// 同じ id で内容（名前・リスト・候補）も同じなら何もしない。同じ id で内容が違うデッキは、別の id で「（復元）」として足す。
+// 戻り値: { decks, idMap（バックアップの id → 取り込んだ先の id）, added, same }
+function mergeBackupDecks(current, incoming) {
+    const decks = Object.assign({}, current || {});
+    const idMap = {};
+    let added = 0;
+    let same = 0;
+    const sameDeck = (a, b) => a.name === b.name && a.list === b.list && (a.candidate || '') === (b.candidate || '');
+    Object.keys(incoming && typeof incoming === 'object' && !Array.isArray(incoming) ? incoming : {}).forEach(id => {
+        const deck = sanitizeBackupDeck(incoming[id]);
+        if (!deck) return;
+        if (!decks[id]) { decks[id] = deck; idMap[id] = id; added++; return; }
+        if (sameDeck(decks[id], deck)) { idMap[id] = id; same++; return; }
+        // すでに「（復元）」として取り込んだ同じ内容のデッキがあれば、もう一度は足さない
+        const restoredName = deck.name + '（復元）';
+        const existing = Object.keys(decks).find(k => sameDeck(decks[k], Object.assign({}, deck, { name: restoredName })));
+        if (existing) { idMap[id] = existing; same++; return; }
+        let n = 1;
+        while (decks[id + '_r' + n]) n++;
+        decks[id + '_r' + n] = Object.assign({}, deck, { name: restoredName });
+        idMap[id] = id + '_r' + n;
+        added++;
+    });
+    return { decks: decks, idMap: idMap, added: added, same: same };
+}
+
+// デッキの版を足す。取り込んだ先のデッキ（idMap）ごとに、今ある版とバックアップの版を版の id で合わせ、新しい順に max 個まで残す。
+// 戻り値: { versions, added }
+function mergeBackupVersions(current, incoming, idMap, max) {
+    const versions = Object.assign({}, current || {});
+    let added = 0;
+    Object.keys(incoming && typeof incoming === 'object' && !Array.isArray(incoming) ? incoming : {}).forEach(id => {
+        const target = idMap[id];
+        if (!target || !Array.isArray(incoming[id])) return;
+        const list = Array.isArray(versions[target]) ? versions[target].slice() : [];
+        incoming[id].forEach(v => {
+            if (!v || typeof v !== 'object' || !v.id || typeof v.list !== 'string' || list.some(x => x && x.id === v.id)) return;
+            list.push(v);
+            added++;
+        });
+        list.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+        if (list.length > 0) versions[target] = list.slice(0, max);
+    });
+    return { versions: versions, added: added };
+}
+
+// カード情報のキャッシュを足す。今あるカードは書き換えず、無いカードだけ足す。戻り値: { cache, added }
+function mergeBackupCardCache(current, incoming) {
+    const cache = Object.assign({}, current || {});
+    let added = 0;
+    Object.keys(incoming && typeof incoming === 'object' && !Array.isArray(incoming) ? incoming : {}).forEach(name => {
+        const entry = incoming[name];
+        if (cache[name] || !entry || typeof entry !== 'object') return;
+        cache[name] = entry;
+        added++;
+    });
+    return { cache: cache, added: added };
+}
+
+// =========================================================================
+// 足りない枠を埋めるカードを探す
+// =========================================================================
+// 枠ごとの、Scryfall での探し方（Scryfall がカードに付けている分類を使う）。シナジー枠はデッキごとに違うので探せない。
+// note は結果に添える注意書き
+const ROLE_SEARCH_QUERIES = {
+    land: { query: 't:land -t:basic', note: '基本でない土地' },
+    ramp: { query: 'otag:ramp -t:land', note: '' },
+    draw: { query: 'otag:draw', note: '' },
+    removal_single: { query: 'otag:removal -otag:board-wipe', note: '' },
+    removal_board: { query: 'otag:board-wipe', note: '' },
+    wincon: { query: 'otag:win-condition', note: '「ゲームに勝利する」と書かれた特殊勝利のカードだけを探します' }
+};
+
+// 枠 role のカードを、固有色 identity（'ur' など。無色は 'c'）に収まる範囲で、統率者戦での採用が多い順に探す検索語。
+// 探せない枠なら空文字
+function buildRoleSearchQuery(role, identity, japaneseOnly) {
+    const conf = ROLE_SEARCH_QUERIES[role];
+    const id = String(identity || '').toLowerCase().replace(/[^wubrgc]/g, '');
+    if (!conf || !id) return '';
+    return conf.query + (japaneseOnly ? ' lang:ja' : '') + ' id<=' + id + ' f:commander order:edhrec';
+}

@@ -170,6 +170,62 @@ function renderSearchResults(items, resultsContainer, opts) {
     });
 }
 
+// -------------------------------------------------------------------------
+// 足りない枠を埋めるカードを探す（アーキタイプ枠チェッカーの「候補を探す」）。
+// 統率者の固有色に収まる、その枠の定番カードを Scryfall で探す。送るのは枠ごとの検索語と固有色だけで、デッキの中身は送らない
+// -------------------------------------------------------------------------
+const ROLE_SEARCH_MAX_RESULTS = 24;
+let roleSearchSeq = 0;
+
+async function openRoleSearch(role) {
+    const modal = document.getElementById('roleSearchModal');
+    const box = document.getElementById('roleSearchResults');
+    const conf = ROLE_SEARCH_QUERIES[role];
+    if (!modal || !box || !conf || !archetypeConfig[role]) return;
+    const identity = getCommanderColorIdentity();
+    if (!identity) { showToast('統率者のカード情報を取得してから探せます', 'warn'); return; }
+    const seq = ++roleSearchSeq;
+    const label = archetypeConfig[role].label;
+    document.getElementById('roleSearchTitle').innerText = '🔍 ' + label + 'の候補を探す';
+    document.getElementById('roleSearchSub').innerText = '統率者の固有色に収まるカードを、統率者戦での採用が多い順に';
+    document.getElementById('roleSearchFoot').innerText = (conf.note ? conf.note + '。' : '') +
+        'Scryfall の分類で探しています（このツールの枠の自動推定とは少しずれることがあります）。デッキと候補にもう入っているカードは出しません';
+    box.innerHTML = '<span class="status-text">検索中...</span>';
+    modal.classList.add('show');
+
+    // デッキと候補にもう入っているカード（日本語名・英語名のどちらでも見分ける）
+    const owned = new Set([masterCommander].concat(masterDeck || [], candidateDeck || []).filter(c => c && c.name).map(c => normalizeCardNameKey(c.name)));
+    const isOwned = (cardData) => scryfallCardNameKeys(cardData).some(k => owned.has(k));
+    // 日本語版を優先し、足りなければ言語を問わず探す
+    for (const japaneseOnly of [true, false]) {
+        const res = await scryfallSearch(buildRoleSearchQuery(role, identity, japaneseOnly), { unique: 'cards' });
+        if (seq !== roleSearchSeq) return;
+        if (res.limited) {
+            box.innerHTML = '<span class="status-text" style="color:var(--warn);">' + SCRYFALL_BUSY_MESSAGE + '</span>';
+            return;
+        }
+        const items = res.data.filter(c => !isOwned(c)).slice(0, ROLE_SEARCH_MAX_RESULTS);
+        if (items.length > 0) {
+            renderSearchResults(items, box, { showText: true, scopeLabel: '統率者の色のみ' });
+            // 追加したカードは、もう一度押せないようにする
+            box.querySelectorAll('.search-result-item').forEach(row => {
+                row.querySelectorAll('.sr-actions button').forEach(btn => btn.addEventListener('click', () => {
+                    row.classList.add('added');
+                    row.querySelectorAll('.sr-actions button').forEach(b => { b.disabled = true; });
+                }));
+            });
+            return;
+        }
+    }
+    box.innerHTML = '<span class="status-text">候補が見つかりませんでした。</span>';
+}
+
+function closeRoleSearch() {
+    roleSearchSeq++;
+    const modal = document.getElementById('roleSearchModal');
+    if (modal) modal.classList.remove('show');
+}
+
 function addCardToTextArea(cardName, targetType, cardDataObj = null) {
     const targetId = targetType === 'main' ? 'deckInput' : 'candidateInput';
     const textarea = document.getElementById(targetId);

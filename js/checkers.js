@@ -173,13 +173,18 @@ function renderArchetypeChecker() {
         item.className = 'archetype-item clickable' + (currentTagFilter === key ? ' active' : '');
         item.title = conf.label + ': ' + cnt + '枚（推奨 ' + conf.min + '〜' + conf.max + '枚・' + ARCHETYPE_STATUS_TEXTS[status] + '）。クリックでこの枠のカードだけ表示';
         item.addEventListener('click', () => filterByTag(key));
+        // 足りない枠には、その枠の定番カードを探すボタンを付ける（シナジー枠はデッキごとに違うので付けない）
+        const findBtn = status === 'under' && ROLE_SEARCH_QUERIES[key] && !sharedDeckViewActive
+            ? '<button type="button" class="archetype-find-btn" data-role="' + key + '" title="統率者の固有色に収まる' + conf.label + 'のカードを Scryfall で探して、候補カード枠やメインに入れられます">🔍 候補を探す</button>' : '';
         item.innerHTML = '<div class="archetype-item-top">' +
             '<span>' + roleMeta[key].icon + ' ' + conf.label + extraNote + '</span>' +
             '<span class="archetype-item-count">' + cnt + ' <span style="font-size:9px; color:#888;">(推奨：' + conf.min + '-' + conf.max + '枚)</span></span>' +
             '</div>' +
             '<div class="archetype-progress">' +
             '<div class="archetype-progress-fill" style="width: ' + percent + '%; background: ' + ARCHETYPE_STATUS_COLORS[status] + ';"></div>' +
-            '</div>';
+            '</div>' + findBtn;
+        const find = item.querySelector('.archetype-find-btn');
+        if (find) find.addEventListener('click', (e) => { e.stopPropagation(); openRoleSearch(key); });
         grid.appendChild(item);
     }
     panel.style.display = 'flex';

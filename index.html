@@ -40,11 +40,17 @@
                         <button class="icon-btn" onclick="copyDeckShareUrl()" title="このデッキの共有 URL をコピー">🔗</button>
                         <button class="icon-btn" onclick="deleteCurrentDeck()" title="このデッキを削除">🗑️</button>
                     </div>
-                    <div class="btn-row">
-                        <button class="secondary-btn" onclick="exportDeckFile()" title="デッキリストを .txt で保存">💾 書き出し</button>
-                        <button class="secondary-btn" onclick="document.getElementById('importFileElem').click()" title=".txt からデッキリストを読み込む">📂 読込</button>
+                    <div class="btn-row deck-file-row">
+                        <button class="secondary-btn" onclick="exportDeckFile()" title="選択中のデッキのリストと候補を .txt で保存します（タグや版は入りません）">💾 デッキ書き出し</button>
+                        <button class="secondary-btn" onclick="document.getElementById('importFileElem').click()" title=".txt のリストを読み込み、選択中のデッキを置き換えます">📂 デッキ読込</button>
                         <button class="secondary-btn danger" onclick="clearCardCache()" title="保存済みのカード画像・データのキャッシュを消去">キャッシュ消去</button>
                         <input type="file" id="importFileElem" style="display:none;" accept=".txt" onchange="importDeckFile(event)">
+                    </div>
+                    <div class="btn-row backup-row">
+                        <span class="backup-label" title="デッキ・タグ・デッキの版・キープの条件などを、まとめて1つのファイルにします">全データ</span>
+                        <button class="secondary-btn" onclick="exportBackup()" title="すべてのデッキ（リスト・候補・タグ）、デッキの版、キープの条件などの設定、カード情報を1つのファイルに書き出します。別のブラウザや PC に移すときや、控えを残すときに使います">🗄️ バックアップ</button>
+                        <button class="secondary-btn" onclick="document.getElementById('backupFileElem').click()" title="バックアップのファイルを読み込みます。今あるデッキは消さず、バックアップにだけあるデッキや版を足します">♻️ 復元</button>
+                        <input type="file" id="backupFileElem" style="display:none;" accept=".json,application/json" onchange="importBackupFile(event)">
                     </div>
                 </div>
 
@@ -704,6 +710,23 @@
         </div>
     </div>
 
+    <!-- 足りない枠を埋めるカードを探す -->
+    <div class="modal-overlay" id="roleSearchModal" onclick="if (event.target === this) closeRoleSearch()">
+        <div class="modal-card role-search-modal">
+            <div class="modal-head">
+                <div>
+                    <b id="roleSearchTitle">🔍 候補を探す</b>
+                    <div class="sub" id="roleSearchSub"></div>
+                </div>
+                <div class="head-actions">
+                    <button class="secondary-btn accent" onclick="closeRoleSearch()">閉じる</button>
+                </div>
+            </div>
+            <div class="modal-body role-search-body" id="roleSearchResults"></div>
+            <div class="ver-foot" id="roleSearchFoot"></div>
+        </div>
+    </div>
+
     <!-- 候補カード全体の入れ替えのおすすめ -->
     <div class="modal-overlay" id="candidateSuggestModal" onclick="if (event.target === this) closeCandidateSuggest()">
         <div class="modal-card cand-modal">
@@ -738,7 +761,7 @@
                 <div class="ver-list" id="deckVersionList"></div>
                 <div class="ver-diff" id="deckVersionDiff"></div>
             </div>
-            <div class="ver-foot">版はこのブラウザにだけ保存します（書き出しや共有 URL には入りません）</div>
+            <div class="ver-foot">版はこのブラウザにだけ保存します（デッキ書き出しや共有 URL には入りません。全データのバックアップには入ります）</div>
         </div>
     </div>
 
@@ -908,6 +931,7 @@
     <script src="js/mana-sim-ui.js"></script>
     <script src="js/deck-compare.js"></script>
     <script src="js/deck-versions.js"></script>
+    <script src="js/backup.js"></script>
     <script src="js/play.js"></script>
     <script src="js/play-modals.js"></script>
     <script src="js/play-board.js"></script>
