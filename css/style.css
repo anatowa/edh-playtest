@@ -2478,3 +2478,6 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .cand-rest { display: flex; flex-wrap: wrap; }
 .cand-issue { color: var(--warn) !important; }
 @media (max-width: 560px) { .cand-row .swap-chips { justify-content: flex-start; flex-basis: 100%; } .cand-actions { margin-left: auto; } }
+
+/* 使い方のページへのリンク（タブと同じ見た目にそろえる） */
+.tab-btn.manual-link { text-decoration: none; display: inline-flex; align-items: center; }
