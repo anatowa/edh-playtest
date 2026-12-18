@@ -245,7 +245,7 @@ function renderDrawOdds() {
 function keepOddsLineHtml(deck) {
     const conds = getKeepConditions();
     if (conds.length === 0) return '';
-    const steps = buildKeepChances(deck, conds);
+    const steps = buildKeepChances(deck, conds, colorIdentityMaskOf(masterCommander));
     return '<div class="odds-note-line keep-line">✋ キープの条件（' + escapeHtml(conds.map(keepConditionLabel).join('・')) + '）を満たす初手: <b>' + percentText(steps[0].cumulative) + '</b>' +
         '<span class="keep-line-sub">無料マリガンまでに ' + percentText(steps[1].cumulative) + '</span>' +
         '<button type="button" class="keep-line-btn" onclick="openOpeningHand()" title="初手7枚の小窓で、条件を変えたり、マリガンを含めた確率を見たりできます">条件を変える</button></div>';

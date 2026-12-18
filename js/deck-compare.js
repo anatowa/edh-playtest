@@ -324,7 +324,7 @@ function renderDeckCompareTable() {
     const keepConds = getKeepConditions();
     if (keepConds.length > 0) {
         section('キープの条件（' + keepConds.map(keepConditionLabel).join('・') + '）');
-        const keepSteps = decks.map(d => buildKeepChances(d.cards, keepConds));
+        const keepSteps = decks.map(d => buildKeepChances(d.cards, keepConds, colorIdentityMaskOf(d.commander)));
         add('初手で満たす', keepSteps.map(s => ({ v: percentOf(s[0].cumulative), text: percentText(s[0].cumulative) })), { better: 'high' });
         add('無料マリガンまでに', keepSteps.map(s => ({ v: percentOf(s[1].cumulative), text: percentText(s[1].cumulative) })), { better: 'high' });
     }

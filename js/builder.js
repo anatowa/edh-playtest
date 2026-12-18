@@ -39,6 +39,14 @@ function openSwapModal(candidateName) {
         const cardOf = (name) => (masterDeck || []).find(c => c.name === name) || null;
         const sharesRole = (name) => { const c = cardOf(name); return !!c && Array.isArray(c.roles) && c.roles.some(r => keyRoles.includes(r)); };
         const groups = [['同じ枠のカード', mainCardNames.filter(sharesRole)], [keyRoles.length ? 'そのほかのカード' : '', mainCardNames.filter(n => !sharesRole(n))]];
+        // おすすめは計算に少し時間がかかることがある（5色デッキなど）ので、一覧を出してから足す
+        const suggestBox = document.createElement('div');
+        suggestBox.id = 'swapSuggest';
+        suggestBox.className = 'swap-suggest';
+        suggestBox.innerHTML = '<div class="swap-group">⭐ おすすめ</div><div class="swap-suggest-empty">計算中…</div>';
+        container.appendChild(suggestBox);
+        const seq = ++swapSuggestSeq;
+        setTimeout(() => { if (seq === swapSuggestSeq) renderSwapSuggestions(candidateName); }, 30);
         groups.forEach(([label, names]) => {
             if (names.length === 0) return;
             if (label) {
@@ -65,6 +73,40 @@ function openSwapModal(candidateName) {
 
     const modal = document.getElementById('swapModal');
     if (modal) modal.classList.add('show');
+}
+
+// 入れ替え相手のおすすめ（数値が良くなる順に上位だけ）。押すと下の一覧と同じく、入れ替えた後の変化を出す
+const SWAP_SUGGEST_COUNT = 5;
+let swapSuggestSeq = 0;
+function renderSwapSuggestions(candidateName) {
+    const box = document.getElementById('swapSuggest');
+    if (!box) return;
+    // 小窓を開いたあとにカード情報が届くことがあるので、計算するときに候補カードを探し直す
+    const candidate = (candidateDeck || []).find(c => c.name === candidateName);
+    const head = '<div class="swap-group" title="枠の推奨範囲・キープの条件を満たす初手の確率・平均マナ総量・ブラケットの目安から点数を付けています">⭐ おすすめ（数値が良くなる順）</div>';
+    if (!candidate || !hasCardData(candidate)) {
+        box.innerHTML = head + '<div class="swap-suggest-empty">候補カードの情報が無いため、おすすめを計算できません</div>';
+        return;
+    }
+    const ranked = rankSwapTargets(masterCommander, masterDeck, candidate, { keepConditions: getKeepConditions(), gameChangerList: getGameChangerList() })
+        .filter(r => r.score > 0.01).slice(0, SWAP_SUGGEST_COUNT);
+    if (ranked.length === 0) {
+        box.innerHTML = head + '<div class="swap-suggest-empty">数値が良くなる入れ替えは見つかりませんでした。下の一覧から選んでください</div>';
+        return;
+    }
+    box.innerHTML = head;
+    ranked.forEach((r, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'list-btn swap-item swap-suggest-item' + (r.name === swapPreviewTarget ? ' active' : '');
+        btn.dataset.name = r.name;
+        btn.innerHTML = '<span class="swap-rank">' + (i + 1) + '</span><b>' + escapeHtml(r.name) + '</b><span class="swap-chips">' +
+            r.changes.map(c => '<i class="' + (c.good === true ? 'good' : (c.good === false ? 'bad' : '')) + '">' + escapeHtml(c.label) + ' ' +
+                COMPARE_ROW_TEXT[c.format](c.before) + '→' + COMPARE_ROW_TEXT[c.format](c.after) + '</i>').join('') + '</span>';
+        btn.addEventListener('click', () => selectSwapTarget(r.name));
+        btn.addEventListener('dblclick', () => executeSwap(r.name));
+        box.appendChild(btn);
+    });
 }
 
 function selectSwapTarget(name) {
@@ -143,6 +185,7 @@ function compareSimRowsHtml(simBefore, simAfter) {
 
 function closeSwapModal() {
     swapPreviewSeq++;
+    swapSuggestSeq++;
     const modal = document.getElementById('swapModal');
     if (modal) modal.classList.remove('show');
     currentCandidateToSwap = null;

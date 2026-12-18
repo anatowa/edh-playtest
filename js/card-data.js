@@ -947,8 +947,9 @@ function diffDeckCards(before, after) {
 // =========================================================================
 // キープできる手札の確率
 // =========================================================================
-// キープの条件: [{ by: 'role' | 'type', key, min, max }]。max が null なら上限なし。
-// role は枠（土地枠には第1面が呪文の両面カードも入る）、type は第1面の種別
+// キープの条件: [{ by: 'role' | 'type' | 'colors', key, min, max }]。max が null なら上限なし。
+// role は枠（土地枠には第1面が呪文の両面カードも入る）、type は第1面の種別。
+// colors は「手札の土地で統率者の色をすべて出せる」（key は 'commander' だけ。枚数は使わない。1つまで）
 const KEEP_CONDITIONS_DEFAULT = [{ by: 'role', key: 'land', min: 2, max: 4 }, { by: 'role', key: 'ramp', min: 1, max: null }];
 // 条件の数だけ組み合わせの数が倍になるので、3つまでにする（3つなら 8 通りの組で、計算は一瞬で終わる）
 const KEEP_CONDITIONS_MAX = 3;
@@ -957,9 +958,19 @@ const KEEP_HAND_SIZE = 7;
 // 保存されていた条件を、使える形にそろえる（壊れていたら初期値）
 function normalizeKeepConditions(list) {
     if (!Array.isArray(list)) return KEEP_CONDITIONS_DEFAULT.map(c => ({ ...c }));
-    const valid = list.filter(c => c && ((c.by === 'role' && archetypeConfig[c.key]) || (c.by === 'type' && DECK_GROUP_TYPE_LABELS[c.key])))
+    let hasColors = false;
+    const valid = list.filter(c => {
+        if (!c) return false;
+        if (c.by === 'colors') {
+            if (hasColors) return false;
+            hasColors = true;
+            return true;
+        }
+        return (c.by === 'role' && archetypeConfig[c.key]) || (c.by === 'type' && DECK_GROUP_TYPE_LABELS[c.key]);
+    })
         .slice(0, KEEP_CONDITIONS_MAX)
         .map(c => {
+            if (c.by === 'colors') return { by: 'colors', key: 'commander', min: 0, max: null };
             const min = Math.max(0, Math.min(KEEP_HAND_SIZE, parseInt(c.min, 10) || 0));
             const max = c.max === null || c.max === undefined || c.max === '' ? null : Math.max(min, Math.min(KEEP_HAND_SIZE, parseInt(c.max, 10) || 0));
             return { by: c.by, key: c.key, min: min, max: max };
@@ -968,76 +979,136 @@ function normalizeKeepConditions(list) {
 }
 
 function cardMatchesKeepCondition(card, cond) {
-    if (!card || !cond) return false;
+    if (!card || !cond || cond.by === 'colors') return false;
     if (cond.by === 'type') return classifyCardType(card.typeLine) === cond.key;
     return Array.isArray(card.roles) && card.roles.includes(cond.key);
 }
 
 function keepConditionName(cond) {
+    if (cond.by === 'colors') return '土地で統率者の色をすべて出せる';
     return cond.by === 'type' ? DECK_GROUP_TYPE_LABELS[cond.key] : archetypeConfig[cond.key].label;
 }
 
 // 条件の呼び名（例: '土地 2〜4枚'、'マナ加速 1枚以上'）
 function keepConditionLabel(cond) {
     const name = keepConditionName(cond);
+    if (cond.by === 'colors') return name;
     if (cond.max === null) return name + ' ' + cond.min + '枚以上';
     if (cond.min === cond.max) return name + ' ' + cond.min + '枚';
     return name + ' ' + cond.min + '〜' + cond.max + '枚';
 }
 
-// 手札（または手札に残す枚数ごとのカードの数）が条件をすべて満たすか
-function handMeetsKeepConditions(hand, conditions) {
-    return conditions.every(cond => {
-        const n = (hand || []).filter(c => cardMatchesKeepCondition(c, cond)).length;
-        return n >= cond.min && (cond.max === null || n <= cond.max);
-    });
+// 手札が1つの条件を満たすか。colors の条件は、手札の土地が出せる色に、統率者の固有色（identityMask）がすべて入っているか
+function handMeetsKeepCondition(hand, cond, identityMask) {
+    if (cond.by === 'colors') {
+        const need = identityMask || 0;
+        const colors = (hand || []).reduce((m, c) => m | keepLandColorMask(c, need), 0);
+        return (colors & need) === need;
+    }
+    const n = (hand || []).filter(c => cardMatchesKeepCondition(c, cond)).length;
+    return n >= cond.min && (cond.max === null || n <= cond.max);
+}
+
+// 手札が条件をすべて満たすか
+function handMeetsKeepConditions(hand, conditions, identityMask) {
+    return conditions.every(cond => handMeetsKeepCondition(hand, cond, identityMask));
+}
+
+// 統率者の固有色（ビット列。W=1 U=2 B=4 R=8 G=16）。統率者が無いか無色なら 0
+function colorIdentityMaskOf(commander) {
+    if (!commander) return 0;
+    return cardColorIdentity(commander).reduce((m, c) => m | (1 << ['W', 'U', 'B', 'R', 'G'].indexOf(c)), 0);
+}
+
+// 「土地で統率者の色をすべて出せる」条件のカードの色。土地枠のカードが出せる色のうち、統率者の固有色の分（ビット列）
+function keepLandColorMask(card, identityMask) {
+    if (!identityMask || !Array.isArray(card.roles) || !card.roles.includes('land')) return 0;
+    return manaColorMaskOf(card) & identityMask;
 }
 
 // 山札から handSize 枚を引き、そのうち keepSize 枚を残して（残りは山札の下へ）条件を満たせる確率。
-// カードを「どの条件に当てはまるか」の組に分け、組ごとに何枚引くかをすべて数え上げる（多変量超幾何分布）
-function keepableProbability(deck, conditions, handSize, keepSize) {
+// カードを「どの条件に当てはまるか（と、土地なら出せる色）」の組に分け、組ごとに何枚引くかをすべて数え上げる（多変量超幾何分布）。
+// identityMask は統率者の固有色（ビット列。W=1 U=2 B=4 R=8 G=16）で、色の条件に使う
+function keepableProbability(deck, conditions, handSize, keepSize, identityMask) {
     const cards = deck || [];
-    const conds = conditions || [];
+    const conds = (conditions || []).filter(c => c.by !== 'colors');
+    const needColors = (conditions || []).some(c => c.by === 'colors') ? (identityMask || 0) : 0;
     const drawSize = Math.min(handSize, cards.length);
     const keep = Math.min(keepSize === undefined ? drawSize : keepSize, drawSize);
     const total = combinations(cards.length, drawSize);
     if (!total) return 0;
-    const groups = new Array(1 << conds.length).fill(0);
+    const byKey = new Map();
     cards.forEach(c => {
         let mask = 0;
         conds.forEach((cond, i) => { if (cardMatchesKeepCondition(c, cond)) mask |= (1 << i); });
-        groups[mask]++;
+        const colors = needColors ? keepLandColorMask(c, needColors) : 0;
+        const key = mask + '|' + colors;
+        if (!byKey.has(key)) byKey.set(key, { mask: mask, colors: colors, n: 0 });
+        byKey.get(key).n++;
     });
-    // 組ごとの枚数 counts で条件をすべて満たすか
-    const meets = (counts) => conds.every((cond, i) => {
-        let n = 0;
-        counts.forEach((cnt, mask) => { if (mask & (1 << i)) n += cnt; });
-        return n >= cond.min && (cond.max === null || n <= cond.max);
-    });
-    // 引いた枚数 drawn のうち、keep 枚を選んで条件を満たせるか
+    const groups = [...byKey.values()];
+    // 引いた枚数 drawn（組ごと）のうち、keep 枚を選んで条件を満たせるか。引いた組だけを見る（手札は7枚なので組も7つ以下）
     const canKeep = (drawn) => {
-        const chosen = new Array(drawn.length).fill(0);
-        const pick = (g, left) => {
-            if (g === drawn.length) return left === 0 && meets(chosen);
-            for (let n = Math.min(drawn[g], left); n >= 0; n--) {
-                chosen[g] = n;
-                if (pick(g + 1, left - n)) return true;
+        const idx = [];
+        drawn.forEach((n, g) => { if (n > 0) idx.push(g); });
+        const chosen = idx.map(g => drawn[g]);
+        const meets = () => {
+            if (needColors) {
+                let colors = 0;
+                idx.forEach((g, j) => { if (chosen[j] > 0) colors |= groups[g].colors; });
+                if ((colors & needColors) !== needColors) return false;
             }
-            chosen[g] = 0;
+            return conds.every((cond, i) => {
+                let n = 0;
+                idx.forEach((g, j) => { if (groups[g].mask & (1 << i)) n += chosen[j]; });
+                return n >= cond.min && (cond.max === null || n <= cond.max);
+            });
+        };
+        if (keep === drawSize) return meets();
+        const pick = (j, left) => {
+            if (j === idx.length) return left === 0 && meets();
+            for (let n = Math.min(drawn[idx[j]], left); n >= 0; n--) {
+                chosen[j] = n;
+                if (pick(j + 1, left - n)) return true;
+            }
             return false;
         };
         return pick(0, keep);
     };
+
+    // 引き方（組ごとの枚数の並び）が多すぎるときは、数え上げずに試行で求める（5色デッキは土地の色の組が多く、数十秒かかるため）
+    if (countDrawPatterns(groups.map(g => g.n), drawSize) > KEEP_EXACT_PATTERN_LIMIT) {
+        const random = seededRandom(KEEP_TRIAL_SEED);
+        const pool = [];
+        groups.forEach((g, i) => { for (let k = 0; k < g.n; k++) pool.push(i); });
+        let hits = 0;
+        const drawn = new Array(groups.length).fill(0);
+        for (let t = 0; t < KEEP_TRIALS; t++) {
+            drawn.fill(0);
+            // 先頭から drawSize 枚だけ混ぜて引く
+            for (let k = 0; k < drawSize; k++) {
+                const j = k + Math.floor(random() * (pool.length - k));
+                [pool[k], pool[j]] = [pool[j], pool[k]];
+                drawn[pool[k]]++;
+            }
+            if (canKeep(drawn)) hits++;
+        }
+        return hits / KEEP_TRIALS;
+    }
+
+    // 後ろの組に残っている枚数（引ききれない分を早めに打ち切るため）
+    const rest = groups.map((g, i) => groups.slice(i).reduce((a, x) => a + x.n, 0));
     let sum = 0;
     const drawn = new Array(groups.length).fill(0);
     const walk = (g, left, ways) => {
-        if (g === groups.length) {
-            if (left === 0 && canKeep(drawn)) sum += ways;
+        if (left === 0) {
+            if (canKeep(drawn)) sum += ways;
             return;
         }
-        for (let n = 0; n <= Math.min(groups[g], left); n++) {
+        if (g === groups.length || rest[g] < left) return;
+        for (let n = Math.min(groups[g].n, left); n >= 0; n--) {
             drawn[g] = n;
-            walk(g + 1, left - n, ways * combinations(groups[g], n));
+            walk(g + 1, left - n, ways * combinations(groups[g].n, n));
         }
         drawn[g] = 0;
     };
@@ -1045,21 +1116,126 @@ function keepableProbability(deck, conditions, handSize, keepSize) {
     return sum / total;
 }
 
+// 数え上げで正確に求めるのは、引き方がこの数までのとき。超えたら試行（固定の乱数の種で KEEP_TRIALS 回）で求める
+const KEEP_EXACT_PATTERN_LIMIT = 30000;
+const KEEP_TRIALS = 20000;
+const KEEP_TRIAL_SEED = 'keep-hand';
+
+// 組ごとの枚数 sizes から size 枚を引くときの、引き方（組ごとの枚数の並び）の数
+function countDrawPatterns(sizes, size) {
+    let ways = new Array(size + 1).fill(0);
+    ways[0] = 1;
+    sizes.forEach(n => {
+        const next = new Array(size + 1).fill(0);
+        for (let used = 0; used <= size; used++) {
+            if (!ways[used]) continue;
+            for (let k = 0; k <= n && used + k <= size; k++) next[used + k] += ways[used];
+        }
+        ways = next;
+    });
+    return ways[size];
+}
+
 // 条件を満たすまでマリガンしたときの、手札の枚数ごとの確率（統率者戦はロンドン・マリガンで、最初の1回は無料）。
-// 戻り値: [{ label, handSize, chance（その回で満たす確率）, cumulative（その回までに満たす確率） }]
-function buildKeepChances(deck, conditions) {
+// 戻り値: [{ label, handSize, chance（その回で満たす確率）, cumulative（その回までに満たす確率） }]。
+// 同じデッキと条件で何度も描き直すので、結果を覚えておく
+const keepChanceCache = new Map();
+const KEEP_CHANCE_CACHE_MAX = 24;
+function buildKeepChances(deck, conditions, identityMask) {
     const steps = [
         { label: '初手', keepSize: 7 },
         { label: '1回目のマリガン（無料）', keepSize: 7 },
         { label: '2回目のマリガン', keepSize: 6 },
         { label: '3回目のマリガン', keepSize: 5 }
     ];
-    const memo = {};
+    const cards = deck || [];
+    const key = JSON.stringify(conditions) + '#' + (identityMask || 0) + '#' +
+        cards.map(c => c.name + ':' + (c.roles || []).join(',') + ':' + c.typeLine + ':' + (c.producedMana || []).join('')).join('|');
+    let probs = keepChanceCache.get(key);
+    if (!probs) {
+        probs = {};
+        [7, 6, 5].forEach(k => { probs[k] = keepableProbability(cards, conditions, KEEP_HAND_SIZE, k, identityMask); });
+        if (keepChanceCache.size >= KEEP_CHANCE_CACHE_MAX) keepChanceCache.delete(keepChanceCache.keys().next().value);
+        keepChanceCache.set(key, probs);
+    }
     let miss = 1;
     return steps.map(s => {
-        if (memo[s.keepSize] === undefined) memo[s.keepSize] = keepableProbability(deck, conditions, KEEP_HAND_SIZE, s.keepSize);
-        const p = memo[s.keepSize];
+        const p = probs[s.keepSize];
         miss *= (1 - p);
         return { label: s.label, handSize: s.keepSize, chance: p, cumulative: 1 - miss };
     });
+}
+
+// =========================================================================
+// 入れ替え相手のおすすめ
+// =========================================================================
+// 枠の推奨範囲からのずれ。足りない枠は2倍に数える（多すぎるより、足りないほうが困るため）
+function archetypePenalty(counts) {
+    return Object.keys(archetypeConfig).reduce((sum, key) => {
+        const conf = archetypeConfig[key];
+        const n = counts[key] || 0;
+        return sum + (n < conf.min ? (conf.min - n) * 2 : (n > conf.max ? n - conf.max : 0));
+    }, 0);
+}
+
+// 点数の重み: 枠のずれ1つ分 = キープの確率 2.5ポイント分 = 平均マナ総量 0.25 分くらいにそろえる
+const SWAP_SUGGEST_WEIGHTS = { penalty: 10, keepPoint: 4, averageCmc: 40, bracketUp: 30 };
+
+// 候補カード candidate を入れるとき、メインのどのカードを外すと数値が良くなるかを並べる（良い順）。
+// opts: { keepConditions, gameChangerList }。戻り値: [{ name, score, changes: [{ label, before, after, format, good }] }]
+// good は true（良くなる）/ false（悪くなる）/ null（どちらでもない）
+function rankSwapTargets(commander, deck, candidate, opts) {
+    const cards = deck || [];
+    if (!candidate || cards.length === 0) return [];
+    const conds = (opts && opts.keepConditions) || [];
+    const gcList = opts && opts.gameChangerList;
+    const identity = colorIdentityMaskOf(commander);
+    const countsBefore = countDeckRoles(commander, cards);
+    const penaltyBefore = archetypePenalty(countsBefore);
+    const avgBefore = summarizeNonLands(cards).averageCmc;
+    const keepOf = (list) => (conds.length ? keepableProbability(list, conds, KEEP_HAND_SIZE, KEEP_HAND_SIZE, identity) : null);
+    const keepBefore = keepOf(cards);
+    const bracketBefore = gcList ? estimateBracket(commander, cards, gcList).min : null;
+    // キープの確率は、外すカードの「条件への当てはまり方と土地の色」が同じなら同じ値になるので、その組ごとに1回だけ計算する
+    const keepCache = new Map();
+    const keepSignature = (c) => conds.map(cond => (cond.by === 'colors' ? keepLandColorMask(c, identity) : (cardMatchesKeepCondition(c, cond) ? 1 : 0))).join(',');
+
+    const seen = new Set();
+    const results = [];
+    cards.forEach(removed => {
+        if (seen.has(removed.name)) return;
+        seen.add(removed.name);
+        const after = swapDeckCard(cards, removed.name, candidate);
+        if (!after) return;
+        const changes = [];
+        const countsAfter = countDeckRoles(commander, after);
+        const penaltyAfter = archetypePenalty(countsAfter);
+        Object.keys(archetypeConfig).forEach(key => {
+            if (countsBefore[key] === countsAfter[key]) return;
+            const one = (n) => archetypePenalty(Object.assign({}, countsBefore, { [key]: n }));
+            const diff = one(countsBefore[key]) - one(countsAfter[key]);
+            changes.push({ label: archetypeConfig[key].label, before: countsBefore[key], after: countsAfter[key], format: 'count', good: diff > 0 ? true : (diff < 0 ? false : null) });
+        });
+        let score = (penaltyBefore - penaltyAfter) * SWAP_SUGGEST_WEIGHTS.penalty;
+        if (keepBefore !== null) {
+            const sig = keepSignature(removed);
+            if (!keepCache.has(sig)) keepCache.set(sig, keepOf(after));
+            const keepAfter = keepCache.get(sig);
+            const points = (keepAfter - keepBefore) * 100;
+            score += points * SWAP_SUGGEST_WEIGHTS.keepPoint;
+            if (Math.abs(points) >= 0.5) changes.push({ label: 'キープ', before: keepBefore, after: keepAfter, format: 'percent', good: points > 0 });
+        }
+        const avgAfter = summarizeNonLands(after).averageCmc;
+        score += (avgBefore - avgAfter) * SWAP_SUGGEST_WEIGHTS.averageCmc;
+        if (Math.abs(avgAfter - avgBefore) >= 0.005) changes.push({ label: '平均マナ総量', before: avgBefore, after: avgAfter, format: 'decimal', good: avgAfter < avgBefore });
+        if (bracketBefore !== null) {
+            const bracketAfter = estimateBracket(commander, after, gcList).min;
+            if (bracketAfter !== bracketBefore) {
+                score -= (bracketAfter - bracketBefore) * SWAP_SUGGEST_WEIGHTS.bracketUp;
+                changes.push({ label: 'ブラケット', before: bracketBefore, after: bracketAfter, format: 'bracket', good: bracketAfter < bracketBefore });
+            }
+        }
+        results.push({ name: removed.name, score: score, changes: changes });
+    });
+    return results.sort((a, b) => b.score - a.score);
 }

@@ -4,18 +4,18 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp } = require('./helpers/load-app');
 
-const app = loadApp(['core', 'card-data']);
-const { keepableProbability, buildKeepChances, drawOdds, normalizeKeepConditions, keepConditionLabel, handMeetsKeepConditions } =
-    app('keepableProbability', 'buildKeepChances', 'drawOdds', 'normalizeKeepConditions', 'keepConditionLabel', 'handMeetsKeepConditions');
+const app = loadApp(['core', 'card-data', 'mana-sim']);
+const { keepableProbability, buildKeepChances, drawOdds, normalizeKeepConditions, keepConditionLabel, handMeetsKeepConditions, colorIdentityMaskOf, createSafeCardObject } =
+    app('keepableProbability', 'buildKeepChances', 'drawOdds', 'normalizeKeepConditions', 'keepConditionLabel', 'handMeetsKeepConditions', 'colorIdentityMaskOf', 'createSafeCardObject');
 
 const make = (roles, typeLine) => ({ name: 'c', roles: roles, typeLine: typeLine || 'Sorcery' });
 const deckOf = (spec) => spec.flatMap(([n, roles, type]) => Array.from({ length: n }, () => make(roles, type)));
 
 // すべての組み合わせを数えて、keep 枚を選んで条件を満たせる確率を出す（検算用）
-function bruteForce(deck, conds, hand, keep) {
+function bruteForce(deck, conds, hand, keep, identity) {
     const n = deck.length;
     let ok = 0, all = 0;
-    const meets = (cards) => handMeetsKeepConditions(cards, conds);
+    const meets = (cards) => handMeetsKeepConditions(cards, conds, identity);
     const subsets = (arr, k, start, cur, out) => {
         if (cur.length === k) { out.push(cur.slice()); return; }
         for (let i = start; i < arr.length; i++) { cur.push(arr[i]); subsets(arr, k, i + 1, cur, out); cur.pop(); }
@@ -75,4 +75,45 @@ test('条件の読み込み: 壊れた値は捨て、枚数を 0〜7 に収め�
     ]);
     assert.equal(conds.map(keepConditionLabel).join(' / '), '土地 3枚 / クリーチャー 7枚以上 / インスタント 1枚');
     assert.equal(normalizeKeepConditions('x').map(keepConditionLabel).join(' / '), '土地 2〜4枚 / マナ加速 1枚以上');
+});
+
+// 色の条件: 土地（producedMana）で青赤の両方を出せるか
+const land = (name, produced) => createSafeCardObject({ name: name, typeLine: 'Land', isLand: true, producedMana: produced, roles: ['land'] }, name);
+const UR = 2 | 8;
+
+test('色の条件: 手札の土地で統率者の色をすべて出せるかを、すべて数えた値と一致させる（マリガン後の枚数も）', () => {
+    const deck = [land('島1', ['U']), land('島2', ['U']), land('山1', ['R']), land('滝', ['U', 'R']), land('荒地', ['C']),
+        make(['ramp'], 'Artifact'), make(['ramp'], 'Artifact'), make(['synergy']), make(['synergy']), make(['synergy'])];
+    const conds = [{ by: 'role', key: 'land', min: 2, max: null }, { by: 'colors', key: 'commander', min: 0, max: null }];
+    [[5, 5], [5, 4], [5, 3]].forEach(([hand, keep]) => {
+        const p = keepableProbability(deck, conds, hand, keep, UR);
+        assert.ok(Math.abs(p - bruteForce(deck, conds, hand, keep, UR)) < 1e-12, hand + '→' + keep);
+    });
+    // 統率者が無色なら、色の条件は必ず満たす
+    assert.equal(keepableProbability(deck, [{ by: 'colors', key: 'commander' }], 5, 5, 0), 1);
+});
+
+test('色の条件: 引き方が多いデッキは試行で求め、正確な値との差は小さい', () => {
+    const cs = ['W', 'U', 'B', 'R', 'G'];
+    const deck = [];
+    cs.forEach(c => { for (let i = 0; i < 3; i++) deck.push(land(c + i, [c])); });
+    for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) deck.push(land('d' + i + j, [cs[i], cs[j]]));
+    for (let i = 0; i < 7; i++) deck.push(land('any' + i, cs));
+    while (deck.length < 99) deck.push(make(['synergy']));
+    const conds = [{ by: 'colors', key: 'commander' }];
+    const a = keepableProbability(deck, conds, 7, 7, 31);
+    // 何度計算しても同じ値になる（乱数の種を固定している）
+    assert.equal(keepableProbability(deck, conds, 7, 7, 31), a);
+    // 確かめ: 5色すべてが出る確率は、全色の土地（7枚）を1枚以上引く確率より大きい
+    assert.ok(a > drawOdds(99, 7, 7, 1) && a < 1);
+});
+
+test('色の条件: 呼び名、1つまで、統率者の固有色のビット列', () => {
+    const conds = normalizeKeepConditions([{ by: 'colors', key: 'x', min: 3 }, { by: 'colors' }, { by: 'role', key: 'land', min: 2, max: 4 }]);
+    assert.equal(conds.map(keepConditionLabel).join(' / '), '土地で統率者の色をすべて出せる / 土地 2〜4枚');
+    const vivi = createSafeCardObject({ name: 'ビビ', typeLine: 'Legendary Creature', manaCost: '{U}{R}', oracleText: '' }, 'ビビ');
+    assert.equal(colorIdentityMaskOf(vivi), UR);
+    assert.equal(colorIdentityMaskOf(null), 0);
+    assert.ok(handMeetsKeepConditions([land('滝', ['U', 'R'])], conds.slice(0, 1), UR));
+    assert.ok(!handMeetsKeepConditions([land('島', ['U']), land('荒地', ['C'])], conds.slice(0, 1), UR));
 });

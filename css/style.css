@@ -233,6 +233,7 @@ header {
 .keep-cond { display: flex; align-items: center; gap: 5px; }
 .keep-cond select { font-size: 12px; padding: 3px 4px; }
 .keep-cond span { color: var(--muted); }
+.keep-colors { display: inline-flex; gap: 2px; padding: 0 4px; }
 .keep-remove { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; padding: 2px 6px; }
 .keep-remove:hover { color: #fff; }
 .keep-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
@@ -2393,6 +2394,15 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .swap-table td.over { color: var(--warn); font-weight: 700; }
 .swap-table .swap-same, .swap-table .swap-sim th { color: var(--muted); font-size: 11px; }
 .swap-group { font-size: 11px; color: var(--muted); font-weight: 700; padding: 6px 2px 2px; }
+/* 入れ替え相手のおすすめ: 順位、カード名、変わる数値（良くなるものは緑、悪くなるものは赤） */
+.swap-suggest { display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.swap-suggest-empty { font-size: 11.5px; color: var(--muted); padding: 2px 4px 4px; }
+.list-btn.swap-item.swap-suggest-item { flex-wrap: wrap; justify-content: flex-start; gap: 4px 8px; }
+.swap-rank { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.swap-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.swap-chips i { font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--text-dim); white-space: nowrap; }
+.swap-chips i.good { color: var(--success); border-color: rgba(62, 207, 142, 0.45); }
+.swap-chips i.bad { color: #ff8a7a; border-color: rgba(255, 138, 122, 0.45); }
 .list-btn.swap-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .list-btn.swap-item.active { border-color: var(--accent); background: var(--accent-soft); }
 .swap-roles { flex: none; font-size: 12px; letter-spacing: 1px; }
