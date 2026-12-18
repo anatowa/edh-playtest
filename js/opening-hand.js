@@ -1,4 +1,4 @@
-// 初手7枚の確認。
+// 初手7枚の確認と、キープの条件を満たす手札になる確率。
 
 // -------------------------------------------------------------------------
 // 初手7枚の確認（デッキ構築画面）
@@ -168,6 +168,111 @@ function renderOpeningHand() {
         const lands = openingHandCards.filter(c => classifyCardType(c.typeLine) === 'land').length;
         info.innerText = '統率者を除く' + (masterDeck || []).length + '枚からランダムに' + openingHandCards.length + '枚 ／ 土地 ' + lands + '枚・土地以外 ' + (openingHandCards.length - lands) + '枚';
     }
+    renderKeepPanel();
     // 見出しの文言を入れ終えてから測る（先に測ると見出しの高さが変わってずれる）
     positionOpeningHandRedrawButton();
+}
+
+// -------------------------------------------------------------------------
+// キープの条件と、条件を満たす手札になる確率
+// -------------------------------------------------------------------------
+// 条件はデッキをまたいで使い回すことが多いので、デッキごとではなく1つだけ覚える
+const KEEP_CONDITIONS_KEY = 'edh_keep_conditions';
+let keepConditions = null;
+
+function getKeepConditions() {
+    if (keepConditions) return keepConditions;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEEP_CONDITIONS_KEY) || 'null'); } catch (e) { saved = null; }
+    keepConditions = normalizeKeepConditions(saved);
+    return keepConditions;
+}
+
+function updateKeepConditions(list) {
+    keepConditions = normalizeKeepConditions(list);
+    try { localStorage.setItem(KEEP_CONDITIONS_KEY, JSON.stringify(keepConditions)); } catch (e) { /* 覚えられなくても今回は使える */ }
+    renderKeepPanel();
+    renderDrawOdds();
+    if (isModalOpen('deckCompareModal')) renderDeckCompareTable();
+}
+
+// 条件の対象（'role:land' のような値）、下限、上限（'' は上限なし）を変える
+function setKeepCondition(index, field, value) {
+    const list = getKeepConditions().map(c => ({ ...c }));
+    const cond = list[index];
+    if (!cond) return;
+    if (field === 'target') {
+        const [by, key] = String(value).split(':');
+        cond.by = by;
+        cond.key = key;
+    } else if (field === 'min') {
+        cond.min = parseInt(value, 10) || 0;
+        if (cond.max !== null && cond.max < cond.min) cond.max = cond.min;
+    } else if (field === 'max') {
+        cond.max = value === '' ? null : parseInt(value, 10) || 0;
+        if (cond.max !== null && cond.max < cond.min) cond.min = cond.max;
+    }
+    updateKeepConditions(list);
+}
+
+function addKeepCondition() {
+    const list = getKeepConditions();
+    if (list.length >= KEEP_CONDITIONS_MAX) return;
+    updateKeepConditions(list.concat([{ by: 'role', key: 'draw', min: 1, max: null }]));
+}
+
+function removeKeepCondition(index) {
+    updateKeepConditions(getKeepConditions().filter((c, i) => i !== index));
+}
+
+function resetKeepConditions() {
+    updateKeepConditions(KEEP_CONDITIONS_DEFAULT);
+}
+
+function keepConditionTargetOptionsHtml(cond) {
+    const opt = (value, label) => '<option value="' + value + '"' + (value === cond.by + ':' + cond.key ? ' selected' : '') + '>' + label + '</option>';
+    return '<optgroup label="枠">' + Object.keys(archetypeConfig).map(k => opt('role:' + k, archetypeConfig[k].label)).join('') + '</optgroup>' +
+        '<optgroup label="種別">' + DRAW_ODDS_TYPE_KEYS.filter(k => k !== 'other').map(k => opt('type:' + k, DECK_GROUP_TYPE_LABELS[k])).join('') + '</optgroup>';
+}
+
+function keepCountOptionsHtml(selected, withNone) {
+    let html = withNone ? '<option value=""' + (selected === null ? ' selected' : '') + '>上限なし</option>' : '';
+    for (let n = 0; n <= KEEP_HAND_SIZE; n++) html += '<option value="' + n + '"' + (selected === n ? ' selected' : '') + '>' + n + '枚</option>';
+    return html;
+}
+
+// 初手7枚の小窓の下: 条件の編集、今の手札が満たすか、マリガンを含めて満たす確率
+function renderKeepPanel() {
+    const box = document.getElementById('keepPanel');
+    if (!box || !isModalOpen('openingHandModal')) return;
+    const conds = getKeepConditions();
+    const rows = conds.map((c, i) => '<div class="keep-cond">' +
+        '<select onchange="setKeepCondition(' + i + ', \'target\', this.value)" aria-label="条件の対象">' + keepConditionTargetOptionsHtml(c) + '</select>' +
+        '<select onchange="setKeepCondition(' + i + ', \'min\', this.value)" aria-label="何枚以上">' + keepCountOptionsHtml(c.min, false) + '</select>' +
+        '<span>〜</span>' +
+        '<select onchange="setKeepCondition(' + i + ', \'max\', this.value)" aria-label="何枚まで">' + keepCountOptionsHtml(c.max, true) + '</select>' +
+        '<button type="button" class="keep-remove" onclick="removeKeepCondition(' + i + ')" title="この条件を外す" aria-label="この条件を外す">✕</button>' +
+        '</div>').join('');
+    const tools = '<div class="keep-tools">' +
+        (conds.length < KEEP_CONDITIONS_MAX ? '<button type="button" class="secondary-btn" onclick="addKeepCondition()">＋ 条件を追加</button>' : '') +
+        '<button type="button" class="secondary-btn" onclick="resetKeepConditions()" title="土地 2〜4枚・マナ加速 1枚以上に戻す">初期値に戻す</button></div>';
+
+    // 今の手札: 条件ごとの枚数と、満たしているか
+    const hand = openingHandCards || [];
+    const handHtml = conds.length === 0 ? '<span class="keep-muted">条件がありません</span>' : conds.map(c => {
+        const n = hand.filter(card => cardMatchesKeepCondition(card, c)).length;
+        const ok = n >= c.min && (c.max === null || n <= c.max);
+        return '<span class="keep-check ' + (ok ? 'ok' : 'ng') + '">' + (ok ? '✓' : '✕') + ' ' + escapeHtml(keepConditionName(c)) + ' ' + n + '枚</span>';
+    }).join('');
+    const handOk = handMeetsKeepConditions(hand, conds);
+
+    const chances = buildKeepChances(masterDeck || [], conds);
+    const chanceHtml = chances.map(s => '<div class="keep-step" title="' + escapeHtml(s.label) + 'で条件を満たす確率 ' + percentText(s.chance) + '">' +
+        '<span class="l">' + escapeHtml(s.label) + (s.handSize < KEEP_HAND_SIZE ? '<small>' + s.handSize + '枚に</small>' : '') + '</span>' +
+        '<b>' + percentText(s.cumulative) + '</b></div>').join('<span class="keep-arrow">→</span>');
+
+    box.innerHTML = '<div class="keep-head"><b>✋ キープの条件</b><span class="keep-verdict ' + (handOk ? 'ok' : 'ng') + '">この手札: ' + (handOk ? 'キープ' : 'マリガン') + '</span>' + handHtml + '</div>' +
+        '<div class="keep-body"><div class="keep-conds">' + rows + tools + '</div>' +
+        '<div class="keep-chances"><div class="keep-chances-title">条件を満たす手札になる確率（その回までに）</div><div class="keep-steps">' + chanceHtml + '</div>' +
+        '<div class="keep-note">条件を満たさなければマリガンする場合です。統率者戦のマリガンは最初の1回が無料で、その後は毎回7枚引き直し、2回目は1枚、3回目は2枚を山札の下に置きます（置くカードは条件に合うように選ぶ）</div></div></div>';
 }

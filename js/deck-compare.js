@@ -321,6 +321,14 @@ function renderDeckCompareTable() {
     add('0〜1枚（少なすぎ）', landDist.map(dist => landCell(dist, 0, 1)), { better: 'low' });
     add('5枚以上（多すぎ）', landDist.map(dist => landCell(dist, 5)), { better: 'low' });
 
+    const keepConds = getKeepConditions();
+    if (keepConds.length > 0) {
+        section('キープの条件（' + keepConds.map(keepConditionLabel).join('・') + '）');
+        const keepSteps = decks.map(d => buildKeepChances(d.cards, keepConds));
+        add('初手で満たす', keepSteps.map(s => ({ v: percentOf(s[0].cumulative), text: percentText(s[0].cumulative) })), { better: 'high' });
+        add('無料マリガンまでに', keepSteps.map(s => ({ v: percentOf(s[1].cumulative), text: percentText(s[1].cumulative) })), { better: 'high' });
+    }
+
     section('マナカーブ（土地除く）');
     const summaries = decks.map(d => summarizeNonLands(d.cards));
     const countCell = (n) => ({ v: n, text: n + '枚' });

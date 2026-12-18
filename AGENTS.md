@@ -52,7 +52,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 | `builder.js` | デッキ構築画面（読み込み、一覧、絞り込み、役割タグ、入れ替え） | 触る |
 | `image-assign.js` | カード画像・データの割り当て、未取得カードの一括取得 | 触る |
 | `checkers.js` | ブラケットの目安・マナベース・アーキタイプ・引ける確率・マナカーブの表示 | 触る |
-| `opening-hand.js` | 初手7枚の確認 | 触る |
+| `opening-hand.js` | 初手7枚の確認と、キープの条件・条件を満たす手札になる確率 | 触る |
 | `mana-sim.js` | ターン別の出せるマナと、統率者を唱えられるターンの計算（カードの分類とシミュレーション） | 触らない |
 | `mana-sim-ui.js` | そのグラフと、前提を説明する小窓 | 触る |
 | `deck-compare.js` | デッキの比較（複数のデッキの統率者、ブラケットの目安、枠の枚数、引ける確率、マナカーブ、ターン別の出せるマナを並べる） | 触る |
@@ -88,6 +88,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
   - `edh_card_search_mode`: 検索モード
   - `edh_analysis_collapsed`: デッキ構築の分析パネルのうち、閉じているもの（パネルの id の配列）
   - `edh_deck_versions`: デッキの版（デッキの id ごとに、新しい順の配列。版はリスト・候補・カードごとのタグ）。デッキを削除すると、そのデッキの版も消す
+  - `edh_keep_conditions`: キープの条件（`{ by: 'role' | 'type', key, min, max }` の配列。デッキをまたいで1つ）
   - `edh_game_changers`: Scryfall から取った Game Changer の一覧（英語名とルール文、取得した日時）。ブラケットの目安に使い、1週間たったら取り直す
   - `edh_price_cards` / `edh_price_options` / `edh_price_results` / `edh_price_images_v1`: 価格調査のカードリスト、検索条件、前回の結果、カード画像の URL
   - `edh_price_relay`: 合言葉つきの中継サーバーの URL と合言葉、接続先の選択（`mode`: `local` / `relay`。無ければ自動）

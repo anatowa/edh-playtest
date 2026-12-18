@@ -236,8 +236,19 @@ function renderDrawOdds() {
         note.innerHTML = '<div class="odds-note-line">初手7枚の土地の枚数　2〜4枚: <b>' + percentText(drawOdds(deck.length, lands, 7, 2, 4)) + '</b></div>' +
             '<div class="odds-dist">' + dist.map((p, i) => '<div class="odds-dist-col' + (i >= 2 && i <= 4 ? ' good' : '') + '" title="初手7枚に土地がちょうど' + i + '枚ある確率">' +
                 '<span class="l">' + i + '枚</span><span class="v">' + finePercentText(p) + '</span></div>').join('') + '</div>' +
+            keepOddsLineHtml(deck) +
             '<span>山札 ' + deck.length + '枚 ／ T はそのターンまで（毎ターン1枚引く）</span>';
     }
+}
+
+// キープの条件（初手7枚の小窓で変えられる）を満たす初手になる確率。条件を変えるボタンで初手7枚の小窓を開く
+function keepOddsLineHtml(deck) {
+    const conds = getKeepConditions();
+    if (conds.length === 0) return '';
+    const steps = buildKeepChances(deck, conds);
+    return '<div class="odds-note-line keep-line">✋ キープの条件（' + escapeHtml(conds.map(keepConditionLabel).join('・')) + '）を満たす初手: <b>' + percentText(steps[0].cumulative) + '</b>' +
+        '<span class="keep-line-sub">無料マリガンまでに ' + percentText(steps[1].cumulative) + '</span>' +
+        '<button type="button" class="keep-line-btn" onclick="openOpeningHand()" title="初手7枚の小窓で、条件を変えたり、マリガンを含めた確率を見たりできます">条件を変える</button></div>';
 }
 
 function renderManaCurve(curve) {

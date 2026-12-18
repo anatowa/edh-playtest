@@ -943,3 +943,123 @@ function diffDeckCards(before, after) {
     a.forEach((n, name) => { const d = n - (b.get(name) || 0); if (d > 0) removed.push({ name: name, count: d }); });
     return { added: added, removed: removed };
 }
+
+// =========================================================================
+// キープできる手札の確率
+// =========================================================================
+// キープの条件: [{ by: 'role' | 'type', key, min, max }]。max が null なら上限なし。
+// role は枠（土地枠には第1面が呪文の両面カードも入る）、type は第1面の種別
+const KEEP_CONDITIONS_DEFAULT = [{ by: 'role', key: 'land', min: 2, max: 4 }, { by: 'role', key: 'ramp', min: 1, max: null }];
+// 条件の数だけ組み合わせの数が倍になるので、3つまでにする（3つなら 8 通りの組で、計算は一瞬で終わる）
+const KEEP_CONDITIONS_MAX = 3;
+const KEEP_HAND_SIZE = 7;
+
+// 保存されていた条件を、使える形にそろえる（壊れていたら初期値）
+function normalizeKeepConditions(list) {
+    if (!Array.isArray(list)) return KEEP_CONDITIONS_DEFAULT.map(c => ({ ...c }));
+    const valid = list.filter(c => c && ((c.by === 'role' && archetypeConfig[c.key]) || (c.by === 'type' && DECK_GROUP_TYPE_LABELS[c.key])))
+        .slice(0, KEEP_CONDITIONS_MAX)
+        .map(c => {
+            const min = Math.max(0, Math.min(KEEP_HAND_SIZE, parseInt(c.min, 10) || 0));
+            const max = c.max === null || c.max === undefined || c.max === '' ? null : Math.max(min, Math.min(KEEP_HAND_SIZE, parseInt(c.max, 10) || 0));
+            return { by: c.by, key: c.key, min: min, max: max };
+        });
+    return valid;
+}
+
+function cardMatchesKeepCondition(card, cond) {
+    if (!card || !cond) return false;
+    if (cond.by === 'type') return classifyCardType(card.typeLine) === cond.key;
+    return Array.isArray(card.roles) && card.roles.includes(cond.key);
+}
+
+function keepConditionName(cond) {
+    return cond.by === 'type' ? DECK_GROUP_TYPE_LABELS[cond.key] : archetypeConfig[cond.key].label;
+}
+
+// 条件の呼び名（例: '土地 2〜4枚'、'マナ加速 1枚以上'）
+function keepConditionLabel(cond) {
+    const name = keepConditionName(cond);
+    if (cond.max === null) return name + ' ' + cond.min + '枚以上';
+    if (cond.min === cond.max) return name + ' ' + cond.min + '枚';
+    return name + ' ' + cond.min + '〜' + cond.max + '枚';
+}
+
+// 手札（または手札に残す枚数ごとのカードの数）が条件をすべて満たすか
+function handMeetsKeepConditions(hand, conditions) {
+    return conditions.every(cond => {
+        const n = (hand || []).filter(c => cardMatchesKeepCondition(c, cond)).length;
+        return n >= cond.min && (cond.max === null || n <= cond.max);
+    });
+}
+
+// 山札から handSize 枚を引き、そのうち keepSize 枚を残して（残りは山札の下へ）条件を満たせる確率。
+// カードを「どの条件に当てはまるか」の組に分け、組ごとに何枚引くかをすべて数え上げる（多変量超幾何分布）
+function keepableProbability(deck, conditions, handSize, keepSize) {
+    const cards = deck || [];
+    const conds = conditions || [];
+    const drawSize = Math.min(handSize, cards.length);
+    const keep = Math.min(keepSize === undefined ? drawSize : keepSize, drawSize);
+    const total = combinations(cards.length, drawSize);
+    if (!total) return 0;
+    const groups = new Array(1 << conds.length).fill(0);
+    cards.forEach(c => {
+        let mask = 0;
+        conds.forEach((cond, i) => { if (cardMatchesKeepCondition(c, cond)) mask |= (1 << i); });
+        groups[mask]++;
+    });
+    // 組ごとの枚数 counts で条件をすべて満たすか
+    const meets = (counts) => conds.every((cond, i) => {
+        let n = 0;
+        counts.forEach((cnt, mask) => { if (mask & (1 << i)) n += cnt; });
+        return n >= cond.min && (cond.max === null || n <= cond.max);
+    });
+    // 引いた枚数 drawn のうち、keep 枚を選んで条件を満たせるか
+    const canKeep = (drawn) => {
+        const chosen = new Array(drawn.length).fill(0);
+        const pick = (g, left) => {
+            if (g === drawn.length) return left === 0 && meets(chosen);
+            for (let n = Math.min(drawn[g], left); n >= 0; n--) {
+                chosen[g] = n;
+                if (pick(g + 1, left - n)) return true;
+            }
+            chosen[g] = 0;
+            return false;
+        };
+        return pick(0, keep);
+    };
+    let sum = 0;
+    const drawn = new Array(groups.length).fill(0);
+    const walk = (g, left, ways) => {
+        if (g === groups.length) {
+            if (left === 0 && canKeep(drawn)) sum += ways;
+            return;
+        }
+        for (let n = 0; n <= Math.min(groups[g], left); n++) {
+            drawn[g] = n;
+            walk(g + 1, left - n, ways * combinations(groups[g], n));
+        }
+        drawn[g] = 0;
+    };
+    walk(0, drawSize, 1);
+    return sum / total;
+}
+
+// 条件を満たすまでマリガンしたときの、手札の枚数ごとの確率（統率者戦はロンドン・マリガンで、最初の1回は無料）。
+// 戻り値: [{ label, handSize, chance（その回で満たす確率）, cumulative（その回までに満たす確率） }]
+function buildKeepChances(deck, conditions) {
+    const steps = [
+        { label: '初手', keepSize: 7 },
+        { label: '1回目のマリガン（無料）', keepSize: 7 },
+        { label: '2回目のマリガン', keepSize: 6 },
+        { label: '3回目のマリガン', keepSize: 5 }
+    ];
+    const memo = {};
+    let miss = 1;
+    return steps.map(s => {
+        if (memo[s.keepSize] === undefined) memo[s.keepSize] = keepableProbability(deck, conditions, KEEP_HAND_SIZE, s.keepSize);
+        const p = memo[s.keepSize];
+        miss *= (1 - p);
+        return { label: s.label, handSize: s.keepSize, chance: p, cumulative: 1 - miss };
+    });
+}
