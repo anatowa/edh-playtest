@@ -96,42 +96,49 @@ function renderSwapPreview() {
         return;
     }
     const rows = buildSwapPreview(masterCommander, masterDeck, after);
-    const SWAP_TEXT = {
-        percent: (v) => percentText(v), decimal: (v) => v.toFixed(2), decimal1: (v) => v.toFixed(1),
-        turn: (v) => (v ? v + 'ターン目' : MANA_SIM_TURNS + 'T 以降'), count: (v) => String(v)
-    };
-    const rowHtml = (label, before, afterValue, format, better, status) => {
-        const text = SWAP_TEXT[format] || SWAP_TEXT.count;
-        const same = text(before) === text(afterValue);
-        // 「届かない」ターン（0）は、いちばん遅いものとして比べる
-        const value = (v) => (format === 'turn' && !v ? MANA_SIM_TURNS + 1 : v);
-        let cls = '';
-        if (status) cls = status;
-        else if (!same && better) cls = ((value(afterValue) > value(before)) === (better === 'high')) ? 'better' : 'worse';
-        return '<tr><th>' + label + '</th><td>' + text(before) + '</td><td class="arrow">→</td><td class="' + cls + '">' + text(afterValue) + '</td></tr>';
-    };
-    let html = rows.map(r => rowHtml(r.label, r.before, r.after, r.format, r.better, r.status)).join('');
+    let html = compareRowsHtml(rows);
     if (!rows.some(r => r.format === 'count')) html = '<tr><th colspan="4" class="swap-same">枠の枚数は変わりません</th></tr>' + html;
     box.innerHTML = head + '<table class="swap-table"><thead><tr><th></th><th>今</th><th></th><th>入れ替え後</th></tr></thead><tbody>' + html +
         '<tr class="swap-sim"><th colspan="4">ターン別の出せるマナを計算中…</th></tr></tbody></table>';
 
     setTimeout(() => {
         if (seq !== swapPreviewSeq) return;
-        const simBefore = getManaSimResult();
-        const simAfter = getManaSimResultFor(masterCommander, after);
         const simRow = box.querySelector('.swap-sim');
-        if (!simRow) return;
-        if (simBefore.reason || simAfter.reason) {
-            simRow.innerHTML = '<th colspan="4">ターン別の出せるマナ: ' + escapeHtml(simAfter.reason || simBefore.reason) + '</th>';
-            return;
-        }
-        let simHtml = [5, 10].map(tn => rowHtml(tn + 'ターン目の出せるマナ', simBefore.averages[tn - 1], simAfter.averages[tn - 1], 'decimal1', 'high')).join('');
-        if (Array.isArray(simBefore.castBy) && Array.isArray(simAfter.castBy)) {
-            simHtml += rowHtml('👑 統率者を唱えられる <small>半分以上</small>', commanderCastTurn(simBefore.castBy), commanderCastTurn(simAfter.castBy), 'turn', 'low') +
-                rowHtml('👑 4ターン目までに唱えられる', simBefore.castBy[3], simAfter.castBy[3], 'percent', 'high');
-        }
-        simRow.outerHTML = simHtml;
+        if (simRow) simRow.outerHTML = compareSimRowsHtml(getManaSimResult(), getManaSimResultFor(masterCommander, after));
     }, 30);
+}
+
+// 前と後を比べる表（入れ替えの小窓と、デッキの版の比較で使う）。行は buildSwapPreview と同じ形
+const COMPARE_ROW_TEXT = {
+    percent: (v) => percentText(v), decimal: (v) => v.toFixed(2), decimal1: (v) => v.toFixed(1),
+    turn: (v) => (v ? v + 'ターン目' : MANA_SIM_TURNS + 'T 以降'), count: (v) => String(v), bracket: (v) => bracketLabelOf(v)
+};
+function compareRowHtml(label, before, after, format, better, status) {
+    const text = COMPARE_ROW_TEXT[format] || COMPARE_ROW_TEXT.count;
+    const same = text(before) === text(after);
+    // 「届かない」ターン（0）は、いちばん遅いものとして比べる
+    const value = (v) => (format === 'turn' && !v ? MANA_SIM_TURNS + 1 : v);
+    let cls = '';
+    if (status) cls = status;
+    else if (!same && better) cls = ((value(after) > value(before)) === (better === 'high')) ? 'better' : 'worse';
+    return '<tr><th>' + label + '</th><td>' + text(before) + '</td><td class="arrow">→</td><td class="' + cls + '">' + text(after) + '</td></tr>';
+}
+
+function compareRowsHtml(rows) {
+    return rows.map(r => compareRowHtml(r.label, r.before, r.after, r.format, r.better, r.status)).join('');
+}
+
+// ターン別の出せるマナと、統率者を唱えられるターンの行
+function compareSimRowsHtml(simBefore, simAfter) {
+    if (simBefore.reason || simAfter.reason) {
+        return '<tr><th colspan="4">ターン別の出せるマナ: ' + escapeHtml(simAfter.reason || simBefore.reason) + '</th></tr>';
+    }
+    let html = [5, 10].map(tn => compareRowHtml(tn + 'ターン目の出せるマナ', simBefore.averages[tn - 1], simAfter.averages[tn - 1], 'decimal1', 'high')).join('');
+    if (Array.isArray(simBefore.castBy) && Array.isArray(simAfter.castBy)) {
+        html += compareRowHtml('👑 統率者を唱えられる <small>半分以上</small>', commanderCastTurn(simBefore.castBy), commanderCastTurn(simAfter.castBy), 'turn', 'low') +
+            compareRowHtml('👑 4ターン目までに唱えられる', simBefore.castBy[3], simAfter.castBy[3], 'percent', 'high');
+    }
+    return html;
 }
 
 function closeSwapModal() {
@@ -652,6 +659,11 @@ function renderBuilderPreview() {
             // 2列の格子に並べる。左は「何が何枚あり、どれくらい引けるか」、右は「マナが足りるか」。
             // ターン別の出せるマナは表が多く縦に長いので、いちばん下に横長に置き、グラフと表を横に並べる
             '<div class="analysis-layout">' +
+            // ブラケットの目安は短いので、いちばん上に横長に置く
+            '<div id="bracketPanel" class="analysis-panel full">' +
+            analysisTitleHtml('bracketPanel', '🏷️ ブラケットの目安', '', 'Game Changer の枚数などから、このデッキが入れる最低のブラケット（統率者戦のパワー帯）を見積もります') +
+            '<div id="bracketBody" class="bracket-body"></div>' +
+            '</div>' +
             '<div id="archetypeCheckerPanel" class="analysis-panel">' +
             analysisTitleHtml('archetypeCheckerPanel', '📊 アーキタイプ枠チェッカー', '<span id="archetypeTotalInfo"></span>') +
             '<div id="archetypeGrid" class="analysis-grid"></div>' +
@@ -689,6 +701,7 @@ function renderBuilderPreview() {
         else cmdGrid.style.display = 'none';
         
         applyAnalysisCollapse();
+        renderBracketChecker();
         renderArchetypeChecker();
         renderManabaseChecker(masterDeck);
         renderDrawOdds();

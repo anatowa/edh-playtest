@@ -504,13 +504,34 @@ body.shared-view .builder-sidebar { display: none; }
    ターン別の出せるマナは2列ぶんの幅を使う。幅が足りないときは1列にする */
 .analysis-layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 10px; flex: 1 1 600px; min-width: 0; align-items: stretch; }
 .analysis-layout > .analysis-panel { min-width: 0; box-sizing: border-box; }
-.analysis-layout > .analysis-panel.wide { grid-column: 1 / -1; }
+.analysis-layout > .analysis-panel.wide,
+.analysis-layout > .analysis-panel.full { grid-column: 1 / -1; }
 @media (max-width: 1100px) { .analysis-layout { grid-template-columns: minmax(0, 1fr); } }
 /* とても広い画面では3列にして、ターン別の出せるマナを右の列に縦長に置く（上の2段の横に並べて、全体を低くする） */
 @media (min-width: 1700px) {
     .analysis-layout { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3.2fr); }
-    .analysis-layout > .analysis-panel.wide { grid-column: 3; grid-row: 1 / span 2; }
+    .analysis-layout > .analysis-panel.wide { grid-column: 3; grid-row: 2 / span 2; }
 }
+/* ブラケットの目安: 左に大きく結果、右に理由と注意書き。狭いときは縦に並べる */
+.bracket-body { display: flex; gap: 12px; align-items: flex-start; }
+.bracket-badge { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 92px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--bracket-color, var(--border)); background: color-mix(in srgb, var(--bracket-color, transparent) 14%, transparent); }
+.bracket-badge small { font-size: 10px; color: var(--text-dim); }
+.bracket-badge b { font-size: 20px; line-height: 1.2; color: var(--bracket-color, #fff); }
+.bracket-badge span { font-size: 10px; color: var(--text-dim); }
+.bracket-badge.lv2, .bracket-lv.lv2 { --bracket-color: var(--success); }
+.bracket-badge.lv3, .bracket-lv.lv3 { --bracket-color: var(--accent); }
+.bracket-badge.lv4, .bracket-lv.lv4 { --bracket-color: var(--warn); }
+.bracket-badge.lv5, .bracket-lv.lv5 { --bracket-color: var(--danger); }
+.bracket-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.bracket-reasons { display: flex; flex-direction: column; gap: 3px; }
+.bracket-reason { display: flex; gap: 8px; align-items: baseline; line-height: 1.5; }
+.bracket-reason.info { color: var(--text-dim); }
+.bracket-lv { flex: none; min-width: 42px; text-align: center; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 3px; border: 1px solid var(--bracket-color, var(--border)); color: var(--bracket-color, var(--text-dim)); }
+.bracket-names { color: var(--text-dim); }
+.bracket-note { font-size: 10.5px; color: var(--muted); line-height: 1.5; }
+.bracket-warn { color: var(--warn); }
+.bracket-retry { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+@media (max-width: 560px) { .bracket-body { flex-direction: column; align-items: stretch; } .bracket-badge { flex-direction: row; gap: 8px; justify-content: center; } }
 .analysis-panel {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -2345,3 +2366,41 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .list-btn.swap-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .list-btn.swap-item.active { border-color: var(--accent); background: var(--accent-soft); }
 .swap-roles { flex: none; font-size: 12px; letter-spacing: 1px; }
+
+/* デッキの版: 左に版の一覧、右に選んだ版と今のリストの違い。狭いときは縦に並べる */
+.modal-card.ver-modal { width: min(980px, 96vw); height: min(760px, 90vh); }
+.ver-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); }
+.ver-list { overflow-y: auto; padding: 10px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.ver-diff { overflow-y: auto; padding: 12px 16px; min-width: 0; }
+.ver-foot { font-size: 11px; color: var(--muted); padding: 6px 16px; border-top: 1px solid var(--border); }
+.ver-empty { font-size: 12px; color: var(--muted); line-height: 1.7; padding: 8px 4px; }
+.ver-item { display: flex; align-items: stretch; gap: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.ver-item.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.ver-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; background: none; border: 0; padding: 8px 4px 8px 10px; color: var(--text); font: inherit; cursor: pointer; }
+.ver-main b { font-size: 12.5px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ver-main small { font-size: 10.5px; color: var(--muted); }
+.ver-delta { font-size: 11px; color: var(--text-dim); }
+.ver-delta i { font-style: normal; font-weight: 700; }
+.ver-add { color: var(--success); }
+.ver-rem { color: #ff8a7a; }
+.ver-same { color: var(--muted); }
+.ver-actions { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 6px 6px 6px 0; }
+.ver-actions .secondary-btn { padding: 4px 8px; font-size: 11.5px; white-space: nowrap; }
+.ver-actions .icon-btn { align-self: flex-end; }
+.ver-diff-head { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: #fff; margin-bottom: 8px; flex-wrap: wrap; }
+.ver-diff-head .arrow { color: var(--muted); }
+.ver-commander { font-size: 12px; color: var(--text-dim); margin-bottom: 8px; }
+.ver-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.ver-cards-title { font-size: 11.5px; font-weight: 700; margin-bottom: 4px; }
+.ver-cards-title.add { color: var(--success); }
+.ver-cards-title.rem { color: #ff8a7a; }
+.ver-card { display: inline-block; font-size: 11.5px; padding: 2px 7px; margin: 0 4px 4px 0; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); }
+.ver-card.add { border-color: rgba(62, 207, 142, 0.45); }
+.ver-card.rem { border-color: rgba(255, 138, 122, 0.45); }
+.ver-card small { color: var(--muted); }
+.ver-none { font-size: 11.5px; color: var(--muted); }
+@media (max-width: 700px) {
+    .ver-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .ver-list { border-right: 0; border-bottom: 1px solid var(--border); max-height: 32vh; }
+    .ver-cards { grid-template-columns: minmax(0, 1fr); }
+}

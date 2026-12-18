@@ -1,5 +1,6 @@
 // デッキの比較。保存してある複数のデッキを、色分けした見出し・重ねたグラフ・項目ごとの表で見比べる。
-// 開いていないデッキは、保存済みの設定とカード情報のキャッシュだけで組み立てる（比較のために Scryfall へ問い合わせない）。
+// 開いていないデッキは、保存済みの設定とカード情報のキャッシュだけで組み立てる（比較のために Scryfall へカードを問い合わせない。
+// Game Changer の一覧だけは、まだ無ければ1回取る）。
 
 const DECK_COMPARE_MAX = 6;
 // デッキごとの色（見出し・グラフの線・表の列で同じ色を使い、どの値がどのデッキか迷わないようにする）。暗い背景で見分けやすいもの
@@ -282,6 +283,15 @@ function renderDeckCompareTable() {
 
     section('基本');
     add('枚数', decks.map(d => ({ v: (d.commander ? 1 : 0) + d.cards.length, text: ((d.commander ? 1 : 0) + d.cards.length) + '枚' })));
+    // ブラケットは良し悪しではないので色を付けない
+    const gcList = getGameChangerList();
+    const brackets = decks.map(d => estimateBracket(d.commander, d.cards, gcList));
+    add('🏷️ ブラケットの目安', brackets.map(r => r.listReady
+        ? { v: r.min, text: bracketLabelOf(r.min), title: r.reasons.map(x => x.text).join(' ／ ') || 'Game Changer・大量の土地破壊・複数の追加ターンは見つかりませんでした' }
+        : { v: null, text: '…', title: 'Game Changer の一覧を取得しています' }));
+    add('Game Changer', brackets.map(r => r.listReady
+        ? { v: r.gameChangers.length, text: r.gameChangers.length + '枚', title: r.gameChangers.join('、') }
+        : { v: null, text: '…' }));
 
     section('アーキタイプ枠（推奨の範囲）');
     const roleCounts = decks.map(d => countDeckRoles(d.commander, d.cards));

@@ -35,6 +35,7 @@
                         <button class="icon-btn" onclick="openDeckLibrary()" title="デッキの一覧（統率者・固有色・枚数を見て選ぶ）">🗂️</button>
                         <button class="icon-btn" onclick="createNewDeck()" title="新規デッキ">➕</button>
                         <button class="icon-btn" onclick="renameCurrentDeck()" title="名前変更">✏️</button>
+                        <button class="icon-btn" onclick="openDeckVersions()" title="デッキの版（今のリストを残して、あとで比べる・戻す）">🕘</button>
                         <button class="icon-btn" onclick="copyDeckShareUrl()" title="このデッキの共有 URL をコピー">🔗</button>
                         <button class="icon-btn" onclick="deleteCurrentDeck()" title="このデッキを削除">🗑️</button>
                     </div>
@@ -702,6 +703,27 @@
         </div>
     </div>
 
+    <!-- デッキの版 -->
+    <div class="modal-overlay" id="deckVersionModal" onclick="if (event.target === this) closeDeckVersions()">
+        <div class="modal-card ver-modal">
+            <div class="modal-head">
+                <div>
+                    <b>🕘 デッキの版</b>
+                    <div class="sub" id="deckVersionSub"></div>
+                </div>
+                <div class="head-actions">
+                    <button class="primary-btn" onclick="saveDeckVersion()" title="今のメインと候補のリストを、名前を付けて残す">📌 今のデッキを保存</button>
+                    <button class="secondary-btn accent" onclick="closeDeckVersions()">閉じる</button>
+                </div>
+            </div>
+            <div class="ver-body">
+                <div class="ver-list" id="deckVersionList"></div>
+                <div class="ver-diff" id="deckVersionDiff"></div>
+            </div>
+            <div class="ver-foot">版はこのブラウザにだけ保存します（書き出しや共有 URL には入りません）</div>
+        </div>
+    </div>
+
     <div class="modal-overlay" id="zoneModal">
         <div class="modal-card search zone">
             <div class="modal-head">
@@ -865,6 +887,7 @@
     <script src="js/mana-sim.js"></script>
     <script src="js/mana-sim-ui.js"></script>
     <script src="js/deck-compare.js"></script>
+    <script src="js/deck-versions.js"></script>
     <script src="js/play.js"></script>
     <script src="js/play-modals.js"></script>
     <script src="js/play-board.js"></script>

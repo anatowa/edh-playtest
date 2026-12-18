@@ -1,8 +1,8 @@
 // デッキの診断表示。
-// マナベース、アーキタイプ別の役割枚数、引ける確率、マナカーブ。各パネルは見出しのクリックで開閉できる。
+// ブラケットの目安、マナベース、アーキタイプ別の役割枚数、引ける確率、マナカーブ。各パネルは見出しのクリックで開閉できる。
 
 // 開閉できる分析パネル。閉じたパネルは localStorage に覚えておき、描き直しや次に開いたときも閉じたままにする
-const ANALYSIS_PANEL_IDS = ['archetypeCheckerPanel', 'drawOddsPanel', 'manabaseCheckerPanel', 'manaCurvePanel', 'manaSimPanel'];
+const ANALYSIS_PANEL_IDS = ['bracketPanel', 'archetypeCheckerPanel', 'drawOddsPanel', 'manabaseCheckerPanel', 'manaCurvePanel', 'manaSimPanel'];
 const ANALYSIS_COLLAPSED_KEY = 'edh_analysis_collapsed';
 let analysisCollapsed = null;
 
@@ -277,5 +277,97 @@ function renderManaCurve(curve) {
         note.innerHTML = '<span class="curve-legend creature"></span>クリーチャー <b>' + s.creatures + '</b>　' +
             '<span class="curve-legend other"></span>それ以外 <b>' + (s.count - s.creatures) + '</b>　平均 <b>' + s.averageCmc.toFixed(2) + '</b>マナ';
     }
+    panel.style.display = 'flex';
+}
+
+// -------------------------------------------------------------------------
+// ブラケットの目安
+// -------------------------------------------------------------------------
+// Game Changer の一覧は Scryfall の is:gamechanger から取り、localStorage に覚えておく（一覧は改定で変わるため、
+// 1週間たったら取り直す）。1回の問い合わせで済み、デッキの内容は送らない
+const GAME_CHANGER_LIST_KEY = 'edh_game_changers';
+const GAME_CHANGER_LIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+let gameChangerListMemo = null;
+let gameChangerListLoading = false;
+let gameChangerListFailed = false;
+
+// 覚えている一覧。{ fetchedAt, cards: [{ name, oracleText, typeLine }] }。無ければ null
+function getStoredGameChangerList() {
+    if (gameChangerListMemo) return gameChangerListMemo;
+    try {
+        const saved = JSON.parse(localStorage.getItem(GAME_CHANGER_LIST_KEY) || 'null');
+        // タイプが入っていない一覧は、ルール文だけで探すと別のカードを拾うので取り直す
+        if (saved && Array.isArray(saved.cards) && saved.cards.length > 0 && saved.cards.every(c => c && typeof c.typeLine === 'string')) gameChangerListMemo = saved;
+    } catch (e) { /* 壊れていたら取り直す */ }
+    return gameChangerListMemo;
+}
+
+// 使える一覧（古くても使い、裏で取り直す）。まだ無ければ null
+function getGameChangerList() {
+    const stored = getStoredGameChangerList();
+    if (!stored || Date.now() - (stored.fetchedAt || 0) > GAME_CHANGER_LIST_MAX_AGE_MS) refreshGameChangerList(false);
+    return stored ? stored.cards : null;
+}
+
+async function refreshGameChangerList(force) {
+    if (gameChangerListLoading || (gameChangerListFailed && !force)) return;
+    gameChangerListLoading = true;
+    gameChangerListFailed = false;
+    const res = await scryfallSearch('is:gamechanger', { unique: 'cards' });
+    gameChangerListLoading = false;
+    if (!res.ok || res.data.length === 0) {
+        gameChangerListFailed = true;
+    } else {
+        const cards = res.data.map(c => ({
+            name: c.name,
+            oracleText: c.oracle_text || (c.card_faces ? c.card_faces.map(f => f.oracle_text).join(' ') : ''),
+            typeLine: c.type_line || (c.card_faces && c.card_faces[0] ? c.card_faces[0].type_line : '') || ''
+        }));
+        gameChangerListMemo = { fetchedAt: Date.now(), cards: cards };
+        try { localStorage.setItem(GAME_CHANGER_LIST_KEY, JSON.stringify(gameChangerListMemo)); } catch (e) { /* 覚えられなくても今回は使える */ }
+    }
+    renderBracketChecker();
+    if (isModalOpen('deckCompareModal')) renderDeckCompareTable();
+    if (isModalOpen('deckVersionModal')) renderDeckVersionDiff();
+}
+
+function retryGameChangerList() {
+    refreshGameChangerList(true);
+    renderBracketChecker();
+}
+
+function renderBracketChecker() {
+    const panel = document.getElementById('bracketPanel');
+    const body = document.getElementById('bracketBody');
+    if (!panel || !body) return;
+    const r = estimateBracket(masterCommander, masterDeck, getGameChangerList());
+    const label = bracketLabelOf(r.min);
+    const name = r.min <= 2 ? COMMANDER_BRACKET_NAMES[1] + ' / ' + COMMANDER_BRACKET_NAMES[2] : COMMANDER_BRACKET_NAMES[r.min];
+    setAnalysisSummary('bracketPanel', 'ブラケット ' + label + (r.listReady ? '' : '（Game Changer 未確認）'));
+
+    const namesHtml = (names) => '<span class="bracket-names">' + names.map(escapeHtml).join('、') + '</span>';
+    let reasons = r.reasons.map(x => '<div class="bracket-reason"><span class="bracket-lv lv' + x.level + '">' + bracketLabelOf(x.level) + '</span>' +
+        '<span>' + escapeHtml(x.text) + '：' + namesHtml(x.names) + '</span></div>').join('');
+    if (r.extraTurns.length === 1) {
+        reasons += '<div class="bracket-reason info"><span class="bracket-lv">参考</span><span>追加ターンのカード 1枚（1枚だけなら 3 以下でも入れられます）：' + namesHtml(r.extraTurns) + '</span></div>';
+    }
+    if (!reasons) reasons = '<div class="bracket-reason info"><span>Game Changer・大量の土地破壊・複数の追加ターンは見つかりませんでした</span></div>';
+
+    const stored = getStoredGameChangerList();
+    let listNote;
+    if (r.listReady) {
+        const d = new Date(stored.fetchedAt || Date.now());
+        listNote = 'Game Changer の一覧: Scryfall（' + (d.getMonth() + 1) + '/' + d.getDate() + ' 取得・' + stored.cards.length + '枚）';
+    } else if (gameChangerListFailed) {
+        listNote = '<span class="bracket-warn">Game Changer の一覧を取得できませんでした</span> <button type="button" class="bracket-retry" onclick="retryGameChangerList()">もう一度取得</button>';
+    } else {
+        listNote = 'Game Changer の一覧を取得しています…';
+    }
+    const notes = ['2枚コンボと、デッキの狙いは判定していません（2枚コンボを入れるなら 4 以上）', BRACKET_RULES_DATE + 'の改定に基づく目安です', listNote];
+    if (r.listReady && r.unknown > 0) notes.push('<span class="bracket-warn">ルール文が未取得のカード ' + r.unknown + '枚は判定できていません</span>');
+
+    body.innerHTML = '<div class="bracket-badge lv' + r.min + '"><small>ブラケット</small><b>' + label + '</b><span>' + name + '</span></div>' +
+        '<div class="bracket-detail"><div class="bracket-reasons">' + reasons + '</div>' +
+        '<div class="bracket-note">' + notes.join(' ／ ') + '</div></div>';
     panel.style.display = 'flex';
 }

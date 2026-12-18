@@ -224,6 +224,7 @@ async function deleteCurrentDeck() {
     if (!ok) return;
 
     resetLoadedDeckState();
+    removeDeckVersions(currentDeckId);
     delete decksData[currentDeckId];
     const remainingIds = Object.keys(decksData);
     currentDeckId = remainingIds[0];

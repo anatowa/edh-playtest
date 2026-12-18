@@ -77,6 +77,7 @@ const MODAL_CLOSERS = [
     ['searchModal', () => closeSearchModal()],
     ['zoneModal', () => closeZoneModal()],
     ['deckCompareModal', () => closeDeckCompare()],
+    ['deckVersionModal', () => closeDeckVersions()],
     ['deckLibraryModal', () => closeDeckLibrary()]
 ];
 

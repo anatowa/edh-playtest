@@ -637,12 +637,13 @@ function swapDeckCard(cards, removeName, addCard) {
 
 // 入れ替える前と後のデッキで、変わる項目を並べる（引ける確率やマナカーブのようにすぐ計算できるものだけ）。
 // 枚数が変わる枠ごとに「枚数」と「4ターン目までに引ける確率」、土地が変わるなら初手の土地、それと平均マナ総量。
-// 行: { label, before, after, format: 'count' | 'percent' | 'decimal', better: 'high' | 'low' | '', status }
+// 行: { label, before, after, format: 'count' | 'percent' | 'decimal', better: 'high' | 'low' | '', status }。
+// commanderAfter は後のデッキの統率者（デッキの版を比べるときは変わっていることがある。省略すると同じ）
 const SWAP_PREVIEW_TURN = 4;
-function buildSwapPreview(commander, before, after) {
+function buildSwapPreview(commander, before, after, commanderAfter) {
     const rows = [];
     const countsBefore = countDeckRoles(commander, before);
-    const countsAfter = countDeckRoles(commander, after);
+    const countsAfter = countDeckRoles(commanderAfter === undefined ? commander : commanderAfter, after);
     const seen = 7 + SWAP_PREVIEW_TURN;
     Object.keys(archetypeConfig).forEach(key => {
         if (countsBefore[key] === countsAfter[key]) return;
@@ -810,4 +811,135 @@ function sortDeckCards(cards, mode) {
 
 function normalizeCardNameKey(name) {
     return (sanitizeSearchKeyword(name) || String(name || '').trim()).replace(/"/g, '').toLowerCase();
+}
+
+// =========================================================================
+// ブラケット（統率者戦のパワー帯）の目安
+// =========================================================================
+// 2026年12月14日の改定に合わせている。Game Changer の上限: 1〜2 は 0枚、3（Clash）は 3枚、4（High-Power）は 6枚。
+// Game Changer のうち Permanent Fast Mana は、3 では入れられず、4 では 3枚まで。
+// 大量の土地破壊は 5（Unlimited）だけ。追加ターンを何度も取るつもりのデッキと、2枚コンボは 4 以上
+const COMMANDER_BRACKET_NAMES = { 1: 'Exhibition', 2: 'Battlecruiser', 3: 'Clash', 4: 'High-Power', 5: 'Unlimited' };
+const BRACKET_RULES_DATE = '2026年12月14日';
+// Permanent Fast Mana に分類された Game Changer（Scryfall には分類が無いので、公式の一覧を英語名で持つ）
+const BRACKET_FAST_MANA_NAMES = ['Ancient Tomb', 'Chrome Mox', "Gaea's Cradle", 'Gemstone Caverns', 'Grim Monolith', "Lion's Eye Diamond",
+    'Mana Vault', "Mishra's Workshop", 'Mox Amber', 'Mox Diamond', 'Mox Opal', "Serra's Sanctum"];
+
+// ルール文を比べやすい形にする（大文字小文字と空白の違いを無視する）
+function normalizeOracleText(text) {
+    return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+// ルール文で探すときの鍵。ルール文が同じ別のカードがある（Gaea's Cradle と Circle of Dreams Druid など）ので、
+// 第1面のタイプも合わせて比べる
+function gameChangerOracleKey(oracleText, typeLine) {
+    const oracle = normalizeOracleText(oracleText);
+    if (!oracle) return '';
+    return oracle + '|' + String(typeLine || '').split('//')[0].toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+// Game Changer の一覧（[{ name: 英語名, oracleText, typeLine }]）から、名前とルール文で引ける索引を作る。
+// デッキのカード名は日本語のことが多いので、英語名で見つからなければルール文とタイプで探す
+function buildGameChangerIndex(list) {
+    const byName = new Map();
+    const byOracle = new Map();
+    (list || []).forEach(gc => {
+        if (!gc || !gc.name) return;
+        [gc.name].concat(String(gc.name).split(' // ')).forEach(n => byName.set(String(n).toLowerCase().trim(), gc.name));
+        const key = gameChangerOracleKey(gc.oracleText, gc.typeLine);
+        if (key) byOracle.set(key, gc.name);
+    });
+    return { byName: byName, byOracle: byOracle };
+}
+
+// カードが Game Changer なら、その英語名を返す（違えば空文字）
+function gameChangerNameOf(card, index) {
+    if (!card || !index) return '';
+    const name = String(card.name || '').toLowerCase().trim();
+    if (index.byName.has(name)) return index.byName.get(name);
+    const key = gameChangerOracleKey(card.oracleText, card.typeLine);
+    return (key && index.byOracle.get(key)) || '';
+}
+
+// 追加ターンを得るカード（相手の追加ターンを飛ばすカードなどは含めない）
+function isExtraTurnCard(card) {
+    return /\btakes? (?:an|two|three|x|that many) extra turns?\b|\bextra turn after this one\b/.test(String((card && card.oracleText) || '').toLowerCase());
+}
+
+// 大量の土地破壊・土地を縛るカード（すべての土地を壊す・戻す、各プレイヤーが土地を生け贄に捧げる・選んだ土地以外を捧げる、
+// 土地をアンタップさせない、特殊地形を山などに変える）。アーティファクトやクリーチャーだけを縛るカードは含めない
+const MASS_LAND_DENIAL_PATTERNS = [
+    /\b(?:destroy|exile)s? all (?:[a-z]+,? ){0,4}?(?:and |or )?(?:nonbasic )?lands\b/,
+    /\breturn all lands\b/,
+    /\beach player sacrifices (?:all|half|x|[a-z]+) (?:of the )?lands\b/,
+    /\beach player sacrifices all (?:[a-z]+,? ){0,4}?(?:and )?(?:nonbasic )?lands\b/,
+    /\bsacrifices x lands\b/,
+    /\blands? they control[^.]{0,80}sacrifices? the rest\b/,
+    /\bplayers can't untap more than [a-z]+ (?:nonbasic )?(?:lands?|permanents?)\b/,
+    /\bplayers skip their untap steps\b/,
+    /\bnonbasic lands are\b/,
+    /\b(?:nonbasic )?lands don't untap during their controllers' untap steps\b/
+];
+function isMassLandDenialCard(card) {
+    const text = String((card && card.oracleText) || '').toLowerCase();
+    return MASS_LAND_DENIAL_PATTERNS.some(re => re.test(text));
+}
+
+// デッキが入れる最低のブラケットを見積もる。gameChangerList が null なら Game Changer は数えない（一覧が未取得）。
+// 戻り値: { min: 2〜5（2 は「1〜2」）, reasons: [{ level, text, names }], gameChangers, fastMana, extraTurns, massLandDenial（カード名の配列）, unknown, listReady }
+// unknown はルール文が無く、Game Changer かどうか判定できなかったカードの数
+function estimateBracket(commander, cards, gameChangerList) {
+    const index = Array.isArray(gameChangerList) ? buildGameChangerIndex(gameChangerList) : null;
+    const seen = new Set();
+    const result = { min: 2, reasons: [], gameChangers: [], fastMana: [], extraTurns: [], massLandDenial: [], unknown: 0, listReady: !!index };
+    (commander ? [commander] : []).concat(cards || []).forEach(c => {
+        if (!c || !c.name || seen.has(c.name)) return;
+        seen.add(c.name);
+        const gcName = gameChangerNameOf(c, index);
+        if (gcName) {
+            result.gameChangers.push(c.name);
+            if (BRACKET_FAST_MANA_NAMES.includes(gcName)) result.fastMana.push(c.name);
+        } else if (!c.oracleText && !BASIC_LAND_NAMES.includes(sanitizeSearchKeyword(c.name) || c.name)) {
+            result.unknown++;
+        }
+        if (isExtraTurnCard(c)) result.extraTurns.push(c.name);
+        if (isMassLandDenialCard(c)) result.massLandDenial.push(c.name);
+    });
+    const raise = (level, text, names) => {
+        result.min = Math.max(result.min, level);
+        result.reasons.push({ level: level, text: text, names: names });
+    };
+    const gc = result.gameChangers.length;
+    const fast = result.fastMana.length;
+    if (gc > 0) raise(gc > 6 ? 5 : (gc > 3 ? 4 : 3), 'Game Changer ' + gc + '枚', result.gameChangers);
+    if (fast > 0) raise(fast > 3 ? 5 : 4, 'うち Permanent Fast Mana ' + fast + '枚', result.fastMana);
+    if (result.extraTurns.length > 1) raise(4, '追加ターンのカード ' + result.extraTurns.length + '枚', result.extraTurns);
+    if (result.massLandDenial.length > 0) raise(5, '大量の土地破壊・土地を縛るカード ' + result.massLandDenial.length + '枚', result.massLandDenial);
+    return result;
+}
+
+// ブラケットの目安の短い表記（例: '3 以上'、'1〜2'）
+function bracketLabelOf(min) {
+    return min <= 2 ? '1〜2' : (min >= 5 ? '5' : min + ' 以上');
+}
+
+// =========================================================================
+// デッキリストの差分
+// =========================================================================
+// カードの一覧から、名前ごとの枚数を数える（並びは最初に出てきた順）
+function countCardsByName(cards) {
+    const counts = new Map();
+    (cards || []).forEach(c => { if (c && c.name) counts.set(c.name, (counts.get(c.name) || 0) + 1); });
+    return counts;
+}
+
+// 前と後のデッキで、入れたカードと抜いたカードを出す。戻り値: { added: [{ name, count }], removed: [{ name, count }] }
+function diffDeckCards(before, after) {
+    const a = countCardsByName(before);
+    const b = countCardsByName(after);
+    const added = [];
+    const removed = [];
+    b.forEach((n, name) => { const d = n - (a.get(name) || 0); if (d > 0) added.push({ name: name, count: d }); });
+    a.forEach((n, name) => { const d = n - (b.get(name) || 0); if (d > 0) removed.push({ name: name, count: d }); });
+    return { added: added, removed: removed };
 }
