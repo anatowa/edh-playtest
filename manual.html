@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>使い方 ― EDH デッキ構築 ＆ 一人回しツール</title>
+    <!-- このページは、ツールの使い方をまとめたマニュアル。機能を変えたら、ここも合わせて直す（AGENTS.md 参照） -->
+    <style>
+        :root {
+            --bg: #0f1117;
+            --surface: #161a23;
+            --surface-2: #1c202b;
+            --border: #2a3040;
+            --text: #e6e9ef;
+            --text-dim: #b3bac8;
+            --muted: #7f8799;
+            --accent: #5b8cff;
+            --accent-strong: #7aa2ff;
+            --success: #3ecf8e;
+            --warn: #f0a23b;
+            --danger: #ef6464;
+        }
+        * { box-sizing: border-box; }
+        html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+        body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif; font-size: 15px; line-height: 1.8; }
+        a { color: var(--accent-strong); }
+        .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; gap: 32px; padding: 24px; }
+        nav.toc { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; font-size: 13.5px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+        nav.toc b { display: block; color: #fff; margin-bottom: 6px; }
+        nav.toc ol { margin: 0; padding-left: 1.4em; }
+        nav.toc li { margin: 2px 0; }
+        nav.toc a { color: var(--text-dim); text-decoration: none; }
+        nav.toc a:hover { color: #fff; text-decoration: underline; }
+        nav.toc .open-app { display: block; margin-top: 12px; padding: 6px 10px; text-align: center; border-radius: 6px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; }
+        main { min-width: 0; }
+        header.page { border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 8px; }
+        h1 { font-size: 26px; margin: 0 0 4px; color: #fff; }
+        .lead { color: var(--text-dim); margin: 0; }
+        h2 { font-size: 21px; color: #fff; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+        h3 { font-size: 16.5px; color: #fff; margin: 26px 0 6px; }
+        p, ul, ol, table { margin: 8px 0; }
+        ul, ol { padding-left: 1.5em; }
+        li { margin: 3px 0; }
+        code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+        kbd { border-bottom-width: 2px; }
+        pre { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; overflow-x: auto; font-size: 13.5px; line-height: 1.6; }
+        pre code { background: none; border: 0; padding: 0; }
+        table { border-collapse: collapse; width: 100%; font-size: 14px; }
+        th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+        th { background: var(--surface-2); color: #fff; font-weight: 700; white-space: nowrap; }
+        .ui { display: inline-block; padding: 0 7px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface); color: #fff; font-size: 0.92em; white-space: nowrap; }
+        .note, .warn { border-left: 3px solid var(--accent); background: rgba(91, 140, 255, 0.08); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; color: var(--text-dim); }
+        .warn { border-left-color: var(--warn); background: rgba(240, 162, 59, 0.08); }
+        .note b, .warn b { color: #fff; }
+        dl { margin: 8px 0; }
+        dt { color: #fff; font-weight: 700; margin-top: 8px; }
+        dd { margin: 2px 0 0 1.2em; color: var(--text-dim); }
+        footer { margin: 48px 0 24px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); padding-top: 12px; }
+        @media (max-width: 860px) {
+            .layout { grid-template-columns: minmax(0, 1fr); padding: 14px; gap: 12px; }
+            nav.toc { position: static; max-height: none; }
+            h1 { font-size: 22px; }
+            th { white-space: normal; }
+        }
+    </style>
+</head>
+<body>
+<div class="layout">
+    <nav class="toc" aria-label="目次">
+        <b>目次</b>
+        <ol>
+            <li><a href="#intro">このツールについて</a></li>
+            <li><a href="#deck">デッキを作る</a></li>
+            <li><a href="#list">カードの一覧を見る</a></li>
+            <li><a href="#analysis">デッキを分析する</a></li>
+            <li><a href="#opening">初手7枚とキープの条件</a></li>
+            <li><a href="#swap">候補カードと入れ替え</a></li>
+            <li><a href="#versions">デッキの版</a></li>
+            <li><a href="#compare">デッキの比較</a></li>
+            <li><a href="#share">保存・書き出し・共有</a></li>
+            <li><a href="#play">一人回し</a></li>
+            <li><a href="#faq">困ったとき</a></li>
+        </ol>
+        <a class="open-app" href="index.html">ツールを開く</a>
+    </nav>
+
+    <main>
+        <header class="page">
+            <h1>使い方</h1>
+            <p class="lead">EDH デッキ構築 ＆ 一人回しツールの機能と、数値の前提をまとめたページです。</p>
+        </header>
+
+        <!-- 1 -->
+        <h2 id="intro">1. このツールについて</h2>
+        <p>統率者戦（EDH）のデッキを組み、数値で確かめ、一人回しで動かしてみるためのツールです。ブラウザだけで動きます。</p>
+        <ul>
+            <li><b>デッキ構築・一覧</b>: デッキリストの入力、カードの検索と追加、役割（枠）ごとの分析、初手の確認、入れ替えの検討</li>
+            <li><b>デッキ比較</b>: 保存してある複数のデッキを並べて見比べる</li>
+            <li><b>一人回し（テストプレイ）</b>: 盤面を使って実際にターンを進める</li>
+        </ul>
+        <h3>データの保存先と、外部に送るもの</h3>
+        <ul>
+            <li>デッキ、カードの情報、設定は、<b>このブラウザの中（localStorage）だけ</b>に保存します。別のブラウザや PC には引き継がれません（移すときは <a href="#share">バックアップ</a> を使います）。ブラウザのデータを消すと失われるので、ときどきバックアップを取っておくと安心です。</li>
+            <li>カードの画像と情報は <a href="https://scryfall.com/" target="_blank" rel="noopener">Scryfall</a> から取得します。送るのは調べるカードの名前だけです。</li>
+            <li>デッキの内容を自動で外部に送ることはありません。共有 URL を短くするとき（is.gd）だけ、確認の小窓で選んだ場合に送ります。</li>
+        </ul>
+
+        <!-- 2 -->
+        <h2 id="deck">2. デッキを作る</h2>
+        <h3>デッキリストの書き方</h3>
+        <p>左の「メインデッキ」に、1行に1種類ずつ <code>枚数 カード名</code> で書きます。<b>1行目が統率者</b>です。カード名は日本語でも英語でも構いません。</p>
+<pre><code>1 迷える黒魔道士、ビビ
+1 太陽の指輪
+1 対抗呪文
+30 島</code></pre>
+        <ul>
+            <li>枚数を省くと1枚として読みます。</li>
+            <li>書いた内容は少し待つと自動で保存されます。画面に反映するには <span class="ui">🔄 デッキを適用・分析する</span> を押します。</li>
+            <li>統率者を含めて 100枚にすると、初手の確認やターン別の出せるマナなど、すべての分析が使えます。</li>
+        </ul>
+        <h3>候補カード枠</h3>
+        <p>「候補カード枠」は、入れるか迷っているカードを置いておく場所です。デッキの枚数・分析・一人回しには含まれません。<a href="#swap">入れ替えの検討</a>に使います。</p>
+        <h3>カードを検索して追加する</h3>
+        <ul>
+            <li>左の「カード検索・追加」に名前を入れて <span class="ui">🔍 検索</span> を押すと、Scryfall から探します。結果からメインデッキか候補カード枠に追加できます。</li>
+            <li><span class="ui">テキスト（全文）</span> に切り替えると、カード名・タイプ・ルール文に語句を含むカードを探せます。空白で区切ると、すべてを含むカードに絞ります。「統率者の色に限定」で、統率者の固有色に収まるカードだけにできます。</li>
+        </ul>
+        <h3>カードの画像と情報</h3>
+        <ul>
+            <li>デッキを適用すると、画像やカード情報（タイプ・マナ・コスト・ルール文など）が未取得のカードを自動で取得します。日本語版を優先します。</li>
+            <li>未取得のカードが残っているときは、上部に取得用のボタンが出ます。</li>
+            <li>カードの <span class="ui">🖼️ 画像</span> から、別のイラストや版に変えられます。</li>
+        </ul>
+        <h3>デッキの切り替え・新規作成</h3>
+        <p>サイドバー上部で、デッキの切り替え（選択欄）、<span class="ui">🗂️ 一覧</span>（統率者・固有色・枚数を見て選ぶ）、<span class="ui">➕ 新規</span>、<span class="ui">🕘 版</span>（<a href="#versions">デッキの版</a>）ができます。たまに使う操作は <span class="ui">⋯ その他</span> のメニューにまとめています（名前を変える、共有 URL をコピー、デッキ書き出し・読込、削除、全データのバックアップ・復元、キャッシュ消去）。</p>
+
+        <!-- 3 -->
+        <h2 id="list">3. カードの一覧を見る</h2>
+        <h3>絞り込み</h3>
+        <ul>
+            <li><b>種別</b>: 上部の <span class="ui">すべて</span> <span class="ui">土地</span> <span class="ui">クリーチャー</span> … を押すと、その種別だけを表示します。</li>
+            <li><b>枠</b>: <span class="ui">土地枠</span> <span class="ui">マナ加速</span> <span class="ui">ドロー</span> … で、その役割のカードだけを表示します。</li>
+            <li><b>色</b>: マナ・コストの色で絞ります。</li>
+            <li><b>マナ総量</b>: マナカーブの棒を押すと、そのマナ総量のカードだけを表示します。</li>
+            <li>絞り込み中は <span class="ui">✕ 絞り込みを解除</span> で、すべて表示に戻せます。絞り込みは表示だけに効き、デッキリストは変わりません。</li>
+        </ul>
+        <h3>検索語で絞り込む</h3>
+        <p>一覧上部の検索欄には、カード名のほかに次の検索語を書けます（<span class="ui">?</span> で一覧を表示）。</p>
+        <table>
+            <tr><th>書き方</th><th>意味</th><th>例</th></tr>
+            <tr><td><code>t:</code></td><td>タイプ（英語、または クリーチャー・土地 など）</td><td><code>t:creature</code></td></tr>
+            <tr><td><code>o:</code></td><td>ルール文（英語）</td><td><code>o:"draw a card"</code></td></tr>
+            <tr><td><code>mv</code></td><td>マナ総量（<code>=</code> <code>&lt;</code> <code>&gt;</code> <code>&lt;=</code> <code>&gt;=</code> <code>!=</code>）</td><td><code>mv&lt;=2</code></td></tr>
+            <tr><td><code>c:</code></td><td>マナ・コストの色（<code>w u b r g</code>、無色は <code>c</code>）</td><td><code>c:u</code></td></tr>
+            <tr><td><code>id:</code></td><td>固有色</td><td><code>id&lt;=ur</code>（青赤に収まる）</td></tr>
+            <tr><td><code>-</code></td><td>含まない</td><td><code>-t:land</code></td></tr>
+        </table>
+        <p>空白で区切ると、すべてに当てはまるカードだけになります。</p>
+        <h3>表示の切り替え</h3>
+        <ul>
+            <li><span class="ui">▦ 画像</span> / <span class="ui">☰ リスト</span> で、カード画像の一覧と、名前とマナ・コストだけの一覧を切り替えます。</li>
+            <li>並び順は、リスト順・マナ総量順・タイプ順・名前順から選べます（デッキリストの順番は変わりません）。</li>
+            <li><span class="ui">🔍 1枚ずつ見る</span> で、表示中のカードを大きく1枚ずつ見られます（<kbd>←</kbd> <kbd>→</kbd> やスワイプで移動）。</li>
+        </ul>
+        <h3>一覧からの編集</h3>
+        <ul>
+            <li>カードの下のボタンで、リストから外す・候補カード枠へ移す（候補からはメインへ入れる）ができます。直後に出る <span class="ui">↩ 元に戻す</span> で取り消せます。</li>
+            <li><span class="ui">🏷️ タグ</span> で、カードの枠（役割）とマナソースを直せます。枠は自動で推定していますが、ずれていたらここで直してください。分析の数値はこのタグで数えます。</li>
+        </ul>
+        <h3>決まりごとの警告</h3>
+        <p>禁止カード、統率者戦で使えないカード、統率者の固有色から外れたカード、同じ名前のカードが2枚以上（基本土地などを除く）があると、上部に警告が出ます。押すと該当するカードだけを表示します。</p>
+
+        <!-- 4 -->
+        <h2 id="analysis">4. デッキを分析する</h2>
+        <p>デッキを適用すると、統率者の横に分析が出ます。上のタブで切り替えて見ます（選んだタブは覚えておきます）。</p>
+        <ul>
+            <li><span class="ui">概要</span>: 各パネルの要点を1行ずつ並べます。足りない枠などは赤で示します。行を押すと、そのパネルのあるタブに移ります。</li>
+            <li><span class="ui">ブラケット・枠</span>: ブラケットの目安と、アーキタイプ枠チェッカー。</li>
+            <li><span class="ui">引ける確率</span>: 枠や種別ごとの引ける確率、初手の土地、キープの条件を満たす確率。</li>
+            <li><span class="ui">マナ</span>: マナベース適合チェッカー、マナカーブ、ターン別の出せるマナ。</li>
+            <li><span class="ui">すべて</span>: すべてのパネルを並べます。このタブでは、各パネルの見出しを押すと開閉でき、閉じているときは要点だけを表示します（開閉の状態は覚えておきます）。</li>
+        </ul>
+
+        <h3>🏷️ ブラケットの目安</h3>
+        <p>統率者戦のブラケット（パワー帯）のうち、このデッキが入る<b>最低のブラケット</b>を見積もります。基準は 2026年12月14日の改定です。</p>
+        <table>
+            <tr><th>判定に使うもの</th><th>ブラケットへの影響</th></tr>
+            <tr><td>Game Changer の枚数</td><td>0枚なら 1〜2、1〜3枚なら 3 以上、4〜6枚なら 4 以上、7枚以上なら 5</td></tr>
+            <tr><td>Game Changer のうち Permanent Fast Mana（Ancient Tomb、Mana Vault など12枚）</td><td>1〜3枚なら 4 以上、4枚以上なら 5</td></tr>
+            <tr><td>追加ターンを得るカード</td><td>2枚以上なら 4 以上（1枚なら影響なし）</td></tr>
+            <tr><td>大量の土地破壊・土地を縛るカード（Armageddon、Blood Moon、Winter Orb など）</td><td>1枚でもあれば 5</td></tr>
+        </table>
+        <div class="warn"><b>判定していないもの</b>: 2枚コンボ（入れるなら 4 以上）と、デッキの狙い（意図）は判定していません。目安として使ってください。</div>
+        <p>Game Changer の一覧は Scryfall から取得して保存し、1週間ごとに取り直します。日本語名のカードは、ルール文とタイプで照らし合わせます。</p>
+
+        <h3>📊 アーキタイプ枠チェッカー</h3>
+        <p>役割（枠）ごとの枚数を、推奨の範囲と比べます。足りない枠は赤、多めの枠はオレンジで示します。項目を押すと、その枠のカードだけを表示します。</p>
+        <table>
+            <tr><th>枠</th><th>推奨</th><th>枠</th><th>推奨</th></tr>
+            <tr><td>土地</td><td>36〜38枚</td><td>単体除去</td><td>6〜8枚</td></tr>
+            <tr><td>マナ加速</td><td>10〜14枚</td><td>全体除去</td><td>2〜4枚</td></tr>
+            <tr><td>ドロー</td><td>10〜14枚</td><td>勝ち手段</td><td>2〜6枚</td></tr>
+            <tr><td>シナジー</td><td>10〜30枚</td><td></td><td></td></tr>
+        </table>
+        <p>1枚が複数の枠に入ることがあります（例: 土地にもなる両面カード）。統率者も数えます。</p>
+        <p>足りない枠には <span class="ui">🔍 候補を探す</span> が出ます。押すと、統率者の固有色に収まるその枠のカードを、統率者戦での採用が多い順に Scryfall で探し、メインデッキや候補カード枠に追加できます（デッキと候補にもう入っているカードは出しません）。Scryfall に送るのは枠ごとの検索語と固有色だけです。シナジー枠はデッキごとに違うので探せません。勝ち手段は、特殊勝利のカードだけを探します。</p>
+
+        <h3>🧪 マナベース適合チェッカー</h3>
+        <p>統率者とデッキで使う色ごとに、マナ・コストの色シンボルの数と、その色を出せるマナソースの枚数を数えます。マナソースが 12枚以上なら「適正」です。</p>
+
+        <h3>🎯 引ける確率</h3>
+        <p>枠ごと（または種別ごと）に、初手7枚と、各ターンまでに（毎ターン1枚引く）1枚以上・2枚以上・3枚以上を引ける確率を出します。山札の枚数と、その枠の枚数から正確に計算しています（超幾何分布）。マリガンや追加のドローは含めません。</p>
+        <p>下の欄では、初手7枚の土地の枚数ごとの確率と、<a href="#opening">キープの条件</a>を満たす初手の確率も出します。</p>
+
+        <h3>📈 マナカーブ（土地除く）</h3>
+        <p>マナ総量ごとの枚数を、クリーチャーとそれ以外に分けて棒で表示します。棒を押すと、そのマナ総量のカードだけを表示します。</p>
+
+        <h3>⚡ ターン別の出せるマナ</h3>
+        <p>初手7枚から 20ターン目まで、土地を置いてマナ加速を優先して唱えた場合に、各ターンで出せるマナの平均を 3万回のシミュレーションで求めます。色ごとの線、統率者を唱えられるターン（半分以上の確率になるターン）も出します。</p>
+        <ul>
+            <li>マリガンは、初手の土地が 2〜5枚でなければ行います。</li>
+            <li>タップインの土地、条件付きでアンタップで出る土地、フェッチランド、マナ加速、カードを引く呪文などを、ルール文から読み取って扱います。</li>
+            <li>統率者は「唱えられるか」だけを見て、唱えたことにはしません（統率者税は含めません）。</li>
+        </ul>
+        <p>前提の詳しい説明は、パネルの <span class="ui">?</span> にあります。</p>
+
+        <!-- 5 -->
+        <h2 id="opening">5. 初手7枚とキープの条件</h2>
+        <p><span class="ui">🎴 初手7枚を見る</span>（100枚のときに使えます）で、統率者を除く99枚から7枚を引いて表示します。右上のボタン（<kbd>R</kbd>）で引き直せます。</p>
+        <h3>キープの条件</h3>
+        <p>小窓の下で、「この手札ならキープする」という条件を3つまで決められます。初期値は「土地 2〜4枚・マナ加速 1枚以上」です。</p>
+        <ul>
+            <li>条件には、<b>枠</b>（土地・マナ加速・ドローなど）、<b>種別</b>（クリーチャー・インスタントなど）、<b>色</b>（土地で統率者の色をすべて出せる）を使えます。枠と種別は「何枚から何枚まで」を指定します。</li>
+            <li>今の手札がキープかマリガンかと、条件ごとの枚数（色の条件なら足りない色）を表示します。</li>
+            <li>条件はデッキをまたいで共通です。</li>
+        </ul>
+        <h3>条件を満たす手札になる確率</h3>
+        <p>条件を満たさなければマリガンする場合に、各回までに条件を満たす確率を出します。</p>
+        <table>
+            <tr><th>回</th><th>手札</th></tr>
+            <tr><td>初手</td><td>7枚</td></tr>
+            <tr><td>1回目のマリガン</td><td>7枚（統率者戦では最初の1回は無料）</td></tr>
+            <tr><td>2回目のマリガン</td><td>7枚引いて1枚を山札の下へ（6枚）</td></tr>
+            <tr><td>3回目のマリガン</td><td>7枚引いて2枚を山札の下へ（5枚）</td></tr>
+        </table>
+        <p>山札の下に置くカードは、条件に合うように選ぶものとして計算します。計算はすべての引き方を数える正確な計算です。ただし、色の条件を使い、土地の色の組み合わせが多いデッキ（5色など）は、2万回の試行で求めます（差は 0.1ポイントほど）。</p>
+        <h3>この手札で進めてみる</h3>
+        <p><span class="ui">▶ この手札で進めてみる</span> を開くと、今の手札のまま 3・5・7ターン進めた様子を、1ターン1行で表示します。</p>
+        <ul>
+            <li>各ターンの、引いたカード、置いた土地（タップインかどうか）、唱えたカード、出せたマナ、統率者を唱えられるかを表示します。行にカーソルを乗せると、ターンの終わりの手札が出ます。</li>
+            <li>進め方は「ターン別の出せるマナ」と同じです（自動で唱えるのはマナ加速とカードを引く呪文だけです）。</li>
+            <li>山札は初手以外を無作為に並べます。<span class="ui">🔀 山札を混ぜ直す</span> で、同じ手札のまま別の展開を見られます。</li>
+        </ul>
+
+        <!-- 6 -->
+        <h2 id="swap">6. 候補カードと入れ替え</h2>
+        <h3>入れ替えの小窓</h3>
+        <p>候補カードの <span class="ui">🔄 メインと入替</span> を押すと、メインデッキのどのカードと入れ替えるかを選ぶ小窓が開きます。</p>
+        <ul>
+            <li>外すカードを選ぶと、入れ替えた後の変化（枠の枚数、引ける確率、初手の土地、平均マナ総量、ターン別の出せるマナ、統率者を唱えられるターン）を、今と並べて表示します。良くなる値は緑、悪くなる値は赤です。</li>
+            <li><span class="ui">🔄 入れ替える</span>（またはダブルクリック）で入れ替えます。直後の <span class="ui">↩ 元に戻す</span> で取り消せます。</li>
+        </ul>
+        <h3>⭐ おすすめ</h3>
+        <p>入れ替えの小窓のいちばん上に、外すと数値が良くなるカードを上位5枚まで出します。候補カード枠の見出しの <span class="ui">⭐ 入れ替えのおすすめ</span> では、候補カードすべてについて「どれを、どれと入れ替えるのがよいか」を良い順に並べます。</p>
+        <p>点数は次の値の変化から付けています。</p>
+        <ul>
+            <li>枠の推奨範囲からのずれ（足りない枠は、多すぎる枠の2倍に数える）</li>
+            <li>キープの条件を満たす初手の確率</li>
+            <li>平均マナ総量（低いほうを良いとする）</li>
+            <li>ブラケットの目安（上がる入れ替えは減点）</li>
+        </ul>
+        <div class="note"><b>注意</b>: 計算が重いため、ターン別の出せるマナは点数に入れていません。<span class="ui">比べる</span> で入れ替えの小窓を開くと確かめられます。固有色から外れる、禁止されている、同じ名前がすでに入っているなどの候補は、おすすめに出しません。</div>
+
+        <!-- 7 -->
+        <h2 id="versions">7. デッキの版</h2>
+        <p>サイドバーの <span class="ui">🕘 版</span> で開きます。今のデッキのリストに名前を付けて残しておき、あとで比べたり戻したりできます。</p>
+        <ul>
+            <li><span class="ui">📌 今のデッキを保存</span> で、メインと候補のリスト、カードごとのタグを残します。1デッキにつき 20個までです。</li>
+            <li>版を選ぶと、その版から今のリストまでの違い（入れたカード・抜いたカードと、ブラケット・枠の枚数・引ける確率・出せるマナなどの変化）を表示します。</li>
+            <li><span class="ui">↩ 戻す</span> で、その版のリストに戻します。戻したあとの <span class="ui">↩ 元に戻す</span> で取り消せます。</li>
+            <li><b>自動保存</b>: デッキを適用したときに、前回の適用から 5枚以上変わっていたら、変わる前のリストを「自動」の版として残します（自動の版はデッキごとに 5個まで。超えたら古いものから消えます）。</li>
+        </ul>
+        <div class="note">版はこのブラウザにだけ保存します。デッキ書き出しや共有 URL には入りません（全データのバックアップには入ります）。デッキを削除すると、そのデッキの版も消えます。</div>
+
+        <!-- 8 -->
+        <h2 id="compare">8. デッキの比較</h2>
+        <p>上部の <span class="ui">⚖️ デッキ比較</span>（デッキが2つ以上あるとき）で、最大6個のデッキを並べて見比べます。</p>
+        <ul>
+            <li>統率者の画像とデッキ名を見出しに、マナカーブとターン別の出せるマナを重ねたグラフを出します。</li>
+            <li>表で、枚数、ブラケットの目安、Game Changer の枚数、枠の枚数、引ける確率（枠ごと・種別ごと、何枚以上、何ターン目までを選べる）、初手の土地、キープの条件を満たす確率、マナカーブ、ターン別の出せるマナ、統率者を唱えられるターンを並べます。</li>
+            <li>いちばん良い値を緑で示します。デッキが3つ以上のときは、いちばん悪い値を赤で示します。</li>
+        </ul>
+
+        <!-- 9 -->
+        <h2 id="share">9. 保存・書き出し・共有</h2>
+        <dl>
+            <dt>💾 デッキ書き出し / 📂 デッキ読込（⋯ その他）</dt>
+            <dd>開いているデッキ1つのリストを .txt で保存したり、.txt から読み込んだりします。読み込むと、開いているデッキのリストと名前が置き換わります。ほかのツールとリストをやり取りするときに使います（タグや版は入りません）。</dd>
+            <dt>🗄️ バックアップ / ♻️ 復元（⋯ その他・全データ）</dt>
+            <dd>すべてのデッキ（リスト・候補・カードごとのタグ）、デッキの版、キープの条件などの設定、カード情報を、1つのファイル（.json）に書き出します。別のブラウザや PC に移すときや、控えを残すときに使います。<br>
+                復元は「足す」だけです。今あるデッキは消えず、書き換わりません。バックアップにだけあるデッキを足し、同じデッキで内容が違うものは「（復元）」と付けて別に足します。版とカード情報は今無いものだけを足し、キープの条件などの設定はバックアップの内容に置き換わります。</dd>
+            <dt>🔗 共有 URL をコピー（⋯ その他）</dt>
+            <dd>デッキリストを URL に入れて共有します。開いた人は、デッキを見るだけの画面で見られます（相手の保存データには混ざりません）。URL が長くて貼れないときは、確認の小窓で選んだ場合だけ短縮サービス（is.gd）で短くします。</dd>
+            <dt>🧹 キャッシュ消去（⋯ その他）</dt>
+            <dd>保存してあるカード画像・情報を消します。カード情報がおかしいときに使います（デッキリストは消えません）。</dd>
+        </dl>
+
+        <!-- 10 -->
+        <h2 id="play">10. 一人回し</h2>
+        <p>デッキ構築でデッキを適用すると、<span class="ui">🎴 一人回し (テストプレイ)</span> タブで遊べます。</p>
+        <h3>ゲームの始め方</h3>
+        <ol>
+            <li>初手7枚が配られます。<span class="ui">✅ キープ</span> か <span class="ui">🔄 マリガン</span> を選びます。</li>
+            <li>マリガンは第1ターンだけできます。最初の1回は無料で、2回目からはキープしたあとに、マリガンした回数 − 1 枚を手札から選んで山札の下に置きます。</li>
+            <li><span class="ui">🔄 ゲームリセット</span> で、最初からやり直せます。</li>
+        </ol>
+        <h3>ターンの進め方</h3>
+        <ul>
+            <li><span class="ui">メイン1へ ⏩</span>（<kbd>T</kbd>）で、マナを空にし、全アンタップし、1枚引いてメイン1へ進みます。メイン1以降にいるときは次のターンへ進みます。</li>
+            <li><span class="ui">次へ ➡</span>（<kbd>N</kbd> / <kbd>Space</kbd>）で、次のステップへ進みます。上部のステップを押して直接移ることもできます。</li>
+            <li><span class="ui">↩ 1手戻す</span>（<kbd>Z</kbd>）で、直前の操作を取り消します。</li>
+        </ul>
+        <h3>カードの操作</h3>
+        <ul>
+            <li><b>手札</b>: ダブルクリックで戦場へ。ドラッグで戦場・墓地・追放へ。カーソルを乗せると、<span class="ui">✨ 唱える</span>（インスタント・ソーサリーを唱えて墓地へ）、山札の上・下へ、墓地、追放のボタンが出ます。</li>
+            <li><b>戦場</b>: クリックでタップ／アンタップ。カーソルを乗せると、手札・墓地・追放へ戻すボタン、カウンターの増減、<span class="ui">📎 装着</span>（他のカードにくっつける）、両面カードの裏返し、拡大のボタンが出ます。長押しでボタンを出したままにできます。</li>
+            <li><b>統率者</b>: 統率者領域から戦場へドラッグすると、唱えたものとして出し、統率者税を数えます。統率者税は <span class="ui">👑 統率者税</span> の − ＋ でも直せます。</li>
+            <li><b>マナ</b>: 上部のマナプールで、色ごとに − ＋ するか、数字を押して入力します。</li>
+            <li><b>相手ライフ</b>: 上部の − ＋ で増減します。</li>
+        </ul>
+        <h3>山札・トークンなど</h3>
+        <ul>
+            <li><span class="ui">👀 上から見る</span>（<kbd>P</kbd>）: 山札の上から指定枚数を見て、手札・墓地・上下へ振り分けます。</li>
+            <li><span class="ui">📚 山札サーチ</span>（<kbd>S</kbd>）: 山札の中身を見て、手札や戦場へ。閉じるとシャッフルします。</li>
+            <li><span class="ui">🪙 トークン生成</span>（<kbd>K</kbd>）: トークンを戦場に出します。最近使ったトークンをすぐ選べます。</li>
+            <li>墓地（<kbd>G</kbd>）・追放領域（<kbd>E</kbd>）の一覧も開けます。</li>
+        </ul>
+        <h3>キー操作</h3>
+        <table>
+            <tr><th>キー</th><th>操作</th><th>キー</th><th>操作</th></tr>
+            <tr><td><kbd>T</kbd></td><td>メイン1へ進む（アンタップ＋1枚引く）</td><td><kbd>S</kbd></td><td>山札サーチ</td></tr>
+            <tr><td><kbd>N</kbd> / <kbd>Space</kbd></td><td>次のステップへ</td><td><kbd>P</kbd></td><td>山札の上を見る</td></tr>
+            <tr><td><kbd>Z</kbd></td><td>1手戻す</td><td><kbd>K</kbd></td><td>トークン生成</td></tr>
+            <tr><td><kbd>D</kbd></td><td>1枚引く</td><td><kbd>G</kbd></td><td>墓地の一覧</td></tr>
+            <tr><td><kbd>U</kbd></td><td>全アンタップ</td><td><kbd>E</kbd></td><td>追放領域の一覧</td></tr>
+            <tr><td><kbd>?</kbd></td><td>キー操作の一覧を出す／閉じる</td><td><kbd>Esc</kbd></td><td>開いている小窓を閉じる</td></tr>
+        </table>
+
+        <!-- 11 -->
+        <h2 id="faq">11. 困ったとき</h2>
+        <dl>
+            <dt>カードの画像や情報が出ない</dt>
+            <dd>上部に出る取得用のボタンを押してください。それでも出ないカードは、名前が Scryfall と違う可能性があります。カードの <span class="ui">🖼️ 画像</span> から探して選べます。Scryfall の利用制限にかかったときは、1分ほど待ってからやり直してください。</dd>
+            <dt>枠（役割）の数え方がおかしい</dt>
+            <dd>枠はルール文から自動で推定しています。<span class="ui">🏷️ タグ</span> で直すと、分析・おすすめ・確率のすべてに反映されます。</dd>
+            <dt>分析の一部が出ない</dt>
+            <dd>ターン別の出せるマナと初手の確認は、統率者を含めて 100枚で、カード情報がそろっているときに使えます。</dd>
+            <dt>別の PC でも使いたい</dt>
+            <dd>データはブラウザごとに保存しています。<span class="ui">⋯ その他</span> の <span class="ui">🗄️ バックアップ</span> でファイルに書き出し、移した先で <span class="ui">♻️ 復元</span> してください。デッキ、タグ、版、設定がまとめて移ります。</dd>
+            <dt>数値の前提が知りたい</dt>
+            <dd>このページの各項目と、ターン別の出せるマナのパネルの <span class="ui">?</span> にまとめています。どの数値も、デッキ調整の目安として使ってください。</dd>
+        </dl>
+
+        <footer>
+            このページはツールの機能に合わせて更新しています。<a href="index.html">ツールを開く</a>
+        </footer>
+    </main>
+</div>
+</body>
+</html>

@@ -1,5 +1,6 @@
 // デッキの比較。保存してある複数のデッキを、色分けした見出し・重ねたグラフ・項目ごとの表で見比べる。
-// 開いていないデッキは、保存済みの設定とカード情報のキャッシュだけで組み立てる（比較のために Scryfall へ問い合わせない）。
+// 開いていないデッキは、保存済みの設定とカード情報のキャッシュだけで組み立てる（比較のために Scryfall へカードを問い合わせない。
+// Game Changer の一覧だけは、まだ無ければ1回取る）。
 
 const DECK_COMPARE_MAX = 6;
 // デッキごとの色（見出し・グラフの線・表の列で同じ色を使い、どの値がどのデッキか迷わないようにする）。暗い背景で見分けやすいもの
@@ -282,6 +283,15 @@ function renderDeckCompareTable() {
 
     section('基本');
     add('枚数', decks.map(d => ({ v: (d.commander ? 1 : 0) + d.cards.length, text: ((d.commander ? 1 : 0) + d.cards.length) + '枚' })));
+    // ブラケットは良し悪しではないので色を付けない
+    const gcList = getGameChangerList();
+    const brackets = decks.map(d => estimateBracket(d.commander, d.cards, gcList));
+    add('🏷️ ブラケットの目安', brackets.map(r => r.listReady
+        ? { v: r.min, text: bracketLabelOf(r.min), title: r.reasons.map(x => x.text).join(' ／ ') || 'Game Changer・大量の土地破壊・複数の追加ターンは見つかりませんでした' }
+        : { v: null, text: '…', title: 'Game Changer の一覧を取得しています' }));
+    add('Game Changer', brackets.map(r => r.listReady
+        ? { v: r.gameChangers.length, text: r.gameChangers.length + '枚', title: r.gameChangers.join('、') }
+        : { v: null, text: '…' }));
 
     section('アーキタイプ枠（推奨の範囲）');
     const roleCounts = decks.map(d => countDeckRoles(d.commander, d.cards));
@@ -310,6 +320,14 @@ function renderDeckCompareTable() {
     add('2〜4枚（ちょうどよい）', landDist.map(dist => landCell(dist, 2, 4)), { better: 'high' });
     add('0〜1枚（少なすぎ）', landDist.map(dist => landCell(dist, 0, 1)), { better: 'low' });
     add('5枚以上（多すぎ）', landDist.map(dist => landCell(dist, 5)), { better: 'low' });
+
+    const keepConds = getKeepConditions();
+    if (keepConds.length > 0) {
+        section('キープの条件（' + keepConds.map(keepConditionLabel).join('・') + '）');
+        const keepSteps = decks.map(d => buildKeepChances(d.cards, keepConds, colorIdentityMaskOf(d.commander)));
+        add('初手で満たす', keepSteps.map(s => ({ v: percentOf(s[0].cumulative), text: percentText(s[0].cumulative) })), { better: 'high' });
+        add('無料マリガンまでに', keepSteps.map(s => ({ v: percentOf(s[1].cumulative), text: percentText(s[1].cumulative) })), { better: 'high' });
+    }
 
     section('マナカーブ（土地除く）');
     const summaries = decks.map(d => summarizeNonLands(d.cards));

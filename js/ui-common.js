@@ -72,11 +72,14 @@ const MODAL_CLOSERS = [
     ['attachModal', () => closeAttachModal()],
     ['tokenModal', () => closeTokenModal()],
     ['swapModal', () => closeSwapModal()],
+    ['candidateSuggestModal', () => closeCandidateSuggest()],
+    ['roleSearchModal', () => closeRoleSearch()],
     ['tagModal', () => closeTagModal()],
     ['peekModal', () => closePeekModal()],
     ['searchModal', () => closeSearchModal()],
     ['zoneModal', () => closeZoneModal()],
     ['deckCompareModal', () => closeDeckCompare()],
+    ['deckVersionModal', () => closeDeckVersions()],
     ['deckLibraryModal', () => closeDeckLibrary()]
 ];
 

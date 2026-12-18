@@ -39,6 +39,14 @@ function openSwapModal(candidateName) {
         const cardOf = (name) => (masterDeck || []).find(c => c.name === name) || null;
         const sharesRole = (name) => { const c = cardOf(name); return !!c && Array.isArray(c.roles) && c.roles.some(r => keyRoles.includes(r)); };
         const groups = [['同じ枠のカード', mainCardNames.filter(sharesRole)], [keyRoles.length ? 'そのほかのカード' : '', mainCardNames.filter(n => !sharesRole(n))]];
+        // おすすめは計算に少し時間がかかることがある（5色デッキなど）ので、一覧を出してから足す
+        const suggestBox = document.createElement('div');
+        suggestBox.id = 'swapSuggest';
+        suggestBox.className = 'swap-suggest';
+        suggestBox.innerHTML = '<div class="swap-group">⭐ おすすめ</div><div class="swap-suggest-empty">計算中…</div>';
+        container.appendChild(suggestBox);
+        const seq = ++swapSuggestSeq;
+        setTimeout(() => { if (seq === swapSuggestSeq) renderSwapSuggestions(candidateName); }, 30);
         groups.forEach(([label, names]) => {
             if (names.length === 0) return;
             if (label) {
@@ -65,6 +73,45 @@ function openSwapModal(candidateName) {
 
     const modal = document.getElementById('swapModal');
     if (modal) modal.classList.add('show');
+}
+
+// 入れ替え相手のおすすめ（数値が良くなる順に上位だけ）。押すと下の一覧と同じく、入れ替えた後の変化を出す
+const SWAP_SUGGEST_COUNT = 5;
+let swapSuggestSeq = 0;
+function renderSwapSuggestions(candidateName) {
+    const box = document.getElementById('swapSuggest');
+    if (!box) return;
+    // 小窓を開いたあとにカード情報が届くことがあるので、計算するときに候補カードを探し直す
+    const candidate = (candidateDeck || []).find(c => c.name === candidateName);
+    const head = '<div class="swap-group" title="枠の推奨範囲・キープの条件を満たす初手の確率・平均マナ総量・ブラケットの目安から点数を付けています">⭐ おすすめ（数値が良くなる順）</div>';
+    if (!candidate || !hasCardData(candidate)) {
+        box.innerHTML = head + '<div class="swap-suggest-empty">候補カードの情報が無いため、おすすめを計算できません</div>';
+        return;
+    }
+    const issue = candidateRuleIssueText(candidate);
+    if (issue) {
+        box.innerHTML = head + '<div class="swap-suggest-empty">このカードは入れると「' + escapeHtml(issue) + '」になるため、おすすめを出しません</div>';
+        return;
+    }
+    const ranked = rankSwapTargets(masterCommander, masterDeck, candidate, { keepConditions: getKeepConditions(), gameChangerList: getGameChangerList() })
+        .filter(r => r.score > 0.01).slice(0, SWAP_SUGGEST_COUNT);
+    if (ranked.length === 0) {
+        box.innerHTML = head + '<div class="swap-suggest-empty">数値が良くなる入れ替えは見つかりませんでした。下の一覧から選んでください</div>';
+        return;
+    }
+    box.innerHTML = head;
+    ranked.forEach((r, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'list-btn swap-item swap-suggest-item' + (r.name === swapPreviewTarget ? ' active' : '');
+        btn.dataset.name = r.name;
+        btn.innerHTML = '<span class="swap-rank">' + (i + 1) + '</span><b>' + escapeHtml(r.name) + '</b><span class="swap-chips">' +
+            r.changes.map(c => '<i class="' + (c.good === true ? 'good' : (c.good === false ? 'bad' : '')) + '">' + escapeHtml(c.label) + ' ' +
+                COMPARE_ROW_TEXT[c.format](c.before) + '→' + COMPARE_ROW_TEXT[c.format](c.after) + '</i>').join('') + '</span>';
+        btn.addEventListener('click', () => selectSwapTarget(r.name));
+        btn.addEventListener('dblclick', () => executeSwap(r.name));
+        box.appendChild(btn);
+    });
 }
 
 function selectSwapTarget(name) {
@@ -96,46 +143,54 @@ function renderSwapPreview() {
         return;
     }
     const rows = buildSwapPreview(masterCommander, masterDeck, after);
-    const SWAP_TEXT = {
-        percent: (v) => percentText(v), decimal: (v) => v.toFixed(2), decimal1: (v) => v.toFixed(1),
-        turn: (v) => (v ? v + 'ターン目' : MANA_SIM_TURNS + 'T 以降'), count: (v) => String(v)
-    };
-    const rowHtml = (label, before, afterValue, format, better, status) => {
-        const text = SWAP_TEXT[format] || SWAP_TEXT.count;
-        const same = text(before) === text(afterValue);
-        // 「届かない」ターン（0）は、いちばん遅いものとして比べる
-        const value = (v) => (format === 'turn' && !v ? MANA_SIM_TURNS + 1 : v);
-        let cls = '';
-        if (status) cls = status;
-        else if (!same && better) cls = ((value(afterValue) > value(before)) === (better === 'high')) ? 'better' : 'worse';
-        return '<tr><th>' + label + '</th><td>' + text(before) + '</td><td class="arrow">→</td><td class="' + cls + '">' + text(afterValue) + '</td></tr>';
-    };
-    let html = rows.map(r => rowHtml(r.label, r.before, r.after, r.format, r.better, r.status)).join('');
+    let html = compareRowsHtml(rows);
     if (!rows.some(r => r.format === 'count')) html = '<tr><th colspan="4" class="swap-same">枠の枚数は変わりません</th></tr>' + html;
     box.innerHTML = head + '<table class="swap-table"><thead><tr><th></th><th>今</th><th></th><th>入れ替え後</th></tr></thead><tbody>' + html +
         '<tr class="swap-sim"><th colspan="4">ターン別の出せるマナを計算中…</th></tr></tbody></table>';
 
     setTimeout(() => {
         if (seq !== swapPreviewSeq) return;
-        const simBefore = getManaSimResult();
-        const simAfter = getManaSimResultFor(masterCommander, after);
         const simRow = box.querySelector('.swap-sim');
-        if (!simRow) return;
-        if (simBefore.reason || simAfter.reason) {
-            simRow.innerHTML = '<th colspan="4">ターン別の出せるマナ: ' + escapeHtml(simAfter.reason || simBefore.reason) + '</th>';
-            return;
-        }
-        let simHtml = [5, 10].map(tn => rowHtml(tn + 'ターン目の出せるマナ', simBefore.averages[tn - 1], simAfter.averages[tn - 1], 'decimal1', 'high')).join('');
-        if (Array.isArray(simBefore.castBy) && Array.isArray(simAfter.castBy)) {
-            simHtml += rowHtml('👑 統率者を唱えられる <small>半分以上</small>', commanderCastTurn(simBefore.castBy), commanderCastTurn(simAfter.castBy), 'turn', 'low') +
-                rowHtml('👑 4ターン目までに唱えられる', simBefore.castBy[3], simAfter.castBy[3], 'percent', 'high');
-        }
-        simRow.outerHTML = simHtml;
+        if (simRow) simRow.outerHTML = compareSimRowsHtml(getManaSimResult(), getManaSimResultFor(masterCommander, after));
     }, 30);
+}
+
+// 前と後を比べる表（入れ替えの小窓と、デッキの版の比較で使う）。行は buildSwapPreview と同じ形
+const COMPARE_ROW_TEXT = {
+    percent: (v) => percentText(v), decimal: (v) => v.toFixed(2), decimal1: (v) => v.toFixed(1),
+    turn: (v) => (v ? v + 'ターン目' : MANA_SIM_TURNS + 'T 以降'), count: (v) => String(v), bracket: (v) => bracketLabelOf(v)
+};
+function compareRowHtml(label, before, after, format, better, status) {
+    const text = COMPARE_ROW_TEXT[format] || COMPARE_ROW_TEXT.count;
+    const same = text(before) === text(after);
+    // 「届かない」ターン（0）は、いちばん遅いものとして比べる
+    const value = (v) => (format === 'turn' && !v ? MANA_SIM_TURNS + 1 : v);
+    let cls = '';
+    if (status) cls = status;
+    else if (!same && better) cls = ((value(after) > value(before)) === (better === 'high')) ? 'better' : 'worse';
+    return '<tr><th>' + label + '</th><td>' + text(before) + '</td><td class="arrow">→</td><td class="' + cls + '">' + text(after) + '</td></tr>';
+}
+
+function compareRowsHtml(rows) {
+    return rows.map(r => compareRowHtml(r.label, r.before, r.after, r.format, r.better, r.status)).join('');
+}
+
+// ターン別の出せるマナと、統率者を唱えられるターンの行
+function compareSimRowsHtml(simBefore, simAfter) {
+    if (simBefore.reason || simAfter.reason) {
+        return '<tr><th colspan="4">ターン別の出せるマナ: ' + escapeHtml(simAfter.reason || simBefore.reason) + '</th></tr>';
+    }
+    let html = [5, 10].map(tn => compareRowHtml(tn + 'ターン目の出せるマナ', simBefore.averages[tn - 1], simAfter.averages[tn - 1], 'decimal1', 'high')).join('');
+    if (Array.isArray(simBefore.castBy) && Array.isArray(simAfter.castBy)) {
+        html += compareRowHtml('👑 統率者を唱えられる <small>半分以上</small>', commanderCastTurn(simBefore.castBy), commanderCastTurn(simAfter.castBy), 'turn', 'low') +
+            compareRowHtml('👑 4ターン目までに唱えられる', simBefore.castBy[3], simAfter.castBy[3], 'percent', 'high');
+    }
+    return html;
 }
 
 function closeSwapModal() {
     swapPreviewSeq++;
+    swapSuggestSeq++;
     const modal = document.getElementById('swapModal');
     if (modal) modal.classList.remove('show');
     currentCandidateToSwap = null;
@@ -151,14 +206,114 @@ function executeSwap(targetMainName) {
     const candidateInput = document.getElementById('candidateInput');
     if (!deckInput || !candidateInput) return;
 
+    lastDeckEdit = { deckId: currentDeckId, deck: deckInput.value, candidate: candidateInput.value };
     // メインから外したカードを候補枠へ、候補枠のカードをメインへ、1枚ずつ動かす（1行目は統率者なので対象にしない）
     let mainText = changeDeckListCount(deckInput.value, targetMainName, -1, true).text;
     let candText = changeDeckListCount(candidateInput.value, candidateName, -1, false).text;
     deckInput.value = changeDeckListCount(mainText, candidateName, 1, true).text;
     candidateInput.value = changeDeckListCount(candText, targetMainName, 1, false).text;
 
-    loadDeckData();
-    showToast("「" + targetMainName + "」を外し、「" + candidateName + "」に入れ替えました！");
+    reloadDeckKeepingScroll();
+    // 取り消せるようにする（おすすめから1回の操作で入れ替えられるので）
+    showDeckUndoBar('「' + targetMainName + '」を外し、「' + candidateName + '」に入れ替えました');
+}
+
+// -------------------------------------------------------------------------
+// 候補カード全体の入れ替えのおすすめ。候補カードごとに、外すと数値がいちばん良くなるメインのカードを出し、良い順に並べる
+// -------------------------------------------------------------------------
+let candidateSuggestSeq = 0;
+let candidateSuggestRows = [];
+
+function openCandidateSuggest() {
+    if (sharedDeckViewActive) return;
+    const modal = document.getElementById('candidateSuggestModal');
+    if (!modal) return;
+    modal.classList.add('show');
+    computeCandidateSuggest();
+}
+
+function closeCandidateSuggest() {
+    candidateSuggestSeq++;
+    const modal = document.getElementById('candidateSuggestModal');
+    if (modal) modal.classList.remove('show');
+}
+
+// 1枚ずつ計算して、そのつど並べ直す（候補が多いと時間がかかり、まとめて計算すると画面が固まるため）
+function computeCandidateSuggest() {
+    const seq = ++candidateSuggestSeq;
+    const seen = new Set();
+    const candidates = (candidateDeck || []).filter(c => {
+        if (seen.has(c.name)) return false;
+        seen.add(c.name);
+        return true;
+    });
+    candidateSuggestRows = [];
+    const opts = { keepConditions: getKeepConditions(), gameChangerList: getGameChangerList() };
+    const step = (i) => {
+        if (seq !== candidateSuggestSeq) return;
+        if (i >= candidates.length) { renderCandidateSuggest(candidates.length, candidates.length); return; }
+        const c = candidates[i];
+        const issue = candidateRuleIssueText(c);
+        const best = hasCardData(c) && !issue ? rankSwapTargets(masterCommander, masterDeck, c, opts)[0] : null;
+        candidateSuggestRows.push({ candidate: c.name, best: best || null, noData: !hasCardData(c), issue: issue });
+        renderCandidateSuggest(i + 1, candidates.length);
+        setTimeout(() => step(i + 1), 0);
+    };
+    renderCandidateSuggest(0, candidates.length);
+    setTimeout(() => step(0), 0);
+}
+
+function renderCandidateSuggest(done, total) {
+    const body = document.getElementById('candidateSuggestBody');
+    const sub = document.getElementById('candidateSuggestSub');
+    if (!body) return;
+    if (sub) sub.innerText = done < total ? '計算中… ' + done + ' / ' + total + '枚' : '候補 ' + total + '枚';
+    const good = candidateSuggestRows.filter(r => r.best && r.best.score > 0.01).sort((a, b) => b.best.score - a.best.score);
+    const rest = candidateSuggestRows.filter(r => !good.includes(r));
+    const chipsHtml = (changes) => '<span class="swap-chips">' + changes.map(c => '<i class="' + (c.good === true ? 'good' : (c.good === false ? 'bad' : '')) + '">' +
+        escapeHtml(c.label) + ' ' + COMPARE_ROW_TEXT[c.format](c.before) + '→' + COMPARE_ROW_TEXT[c.format](c.after) + '</i>').join('') + '</span>';
+    let html = '';
+    if (good.length > 0) {
+        html += good.map((r, i) => '<div class="cand-row">' +
+            '<span class="swap-rank">' + (i + 1) + '</span>' +
+            '<div class="cand-pair"><span class="cand-in">＋ ' + escapeHtml(r.candidate) + '</span><span class="cand-out">− ' + escapeHtml(r.best.name) + '</span></div>' +
+            chipsHtml(r.best.changes) +
+            '<div class="cand-actions">' +
+            '<button type="button" class="secondary-btn" data-act="preview" data-cand="' + escapeHtml(r.candidate) + '" data-out="' + escapeHtml(r.best.name) + '" title="入れ替えの小窓で、出せるマナなども含めた変化を見る">比べる</button>' +
+            '<button type="button" class="primary-btn" data-act="swap" data-cand="' + escapeHtml(r.candidate) + '" data-out="' + escapeHtml(r.best.name) + '" title="入れ替える（あとで取り消せます）">入れ替える</button>' +
+            '</div></div>').join('');
+    } else if (done >= total) {
+        html += '<div class="ver-empty">数値が良くなる入れ替えは見つかりませんでした。</div>';
+    }
+    if (rest.length > 0) {
+        html += '<div class="swap-group">おすすめが無い候補</div><div class="cand-rest">' +
+            rest.map(r => '<span class="ver-card">' + escapeHtml(r.candidate) + (r.issue ? ' <small class="cand-issue">' + escapeHtml(r.issue) + '</small>' : (r.noData ? ' <small>カード情報なし</small>' : '')) + '</span>').join('') + '</div>';
+    }
+    if (done < total) html += '<div class="ver-empty">計算中…</div>';
+    body.innerHTML = html;
+    body.querySelectorAll('button[data-act]').forEach(btn => {
+        const cand = btn.getAttribute('data-cand');
+        const out = btn.getAttribute('data-out');
+        btn.addEventListener('click', () => (btn.getAttribute('data-act') === 'swap' ? swapFromCandidateSuggest(cand, out) : previewFromCandidateSuggest(cand, out)));
+    });
+}
+
+// 候補カードをメインに入れると決まりごとに合わなくなるなら、その呼び名（固有色外・禁止カード・同名が複数など）。合うなら空文字
+function candidateRuleIssueText(candidate) {
+    if (!candidate) return '';
+    return ruleIssueLabelOf(findDeckRuleIssues(masterCommander, (masterDeck || []).concat([candidate])), candidate.name);
+}
+
+function previewFromCandidateSuggest(candidateName, targetName) {
+    closeCandidateSuggest();
+    openSwapModal(candidateName);
+    selectSwapTarget(targetName);
+}
+
+function swapFromCandidateSuggest(candidateName, targetName) {
+    closeCandidateSuggest();
+    currentCandidateToSwap = candidateName;
+    executeSwap(targetName);
 }
 
 // 直前の出し入れ（外す・候補へ・メインへ）を取り消すための控え。{ deckId, deck, candidate }
@@ -310,6 +465,8 @@ function loadDeckData(opts) {
 
         currentFilterType = 'all';
         currentTagFilter = 'all';
+        // 前に適用したリストから大きく変わっていたら、変わる前のリストを版に残す
+        noteAppliedDeckList(currentDeckId, rawText, rawCandidateText);
         renderBuilderPreview();
         library = []; hand = []; battlefield = []; graveyard = []; exile = []; topPeekCards = [];
         if (migrateRoles) {
@@ -649,9 +806,16 @@ function renderBuilderPreview() {
         cmdSection.innerHTML = '<div class="preview-section-title"><span>' + (showCommander ? '👑 統率者' : '📊 デッキ分析') + '</span></div>' +
             '<div class="commander-row">' +
             '<div id="commanderPreviewGrid"></div>' +
-            // 2列の格子に並べる。左は「何が何枚あり、どれくらい引けるか」、右は「マナが足りるか」。
+            // 分析はタブで切り替える。全部を縦に並べると、カード一覧が何画面も下になるため
+            '<div class="analysis-area">' + analysisTabsHtml() +
+            // 「すべて」のタブでは2列の格子に並べる。左は「何が何枚あり、どれくらい引けるか」、右は「マナが足りるか」。
             // ターン別の出せるマナは表が多く縦に長いので、いちばん下に横長に置き、グラフと表を横に並べる
-            '<div class="analysis-layout">' +
+            '<div class="analysis-layout" id="analysisLayout">' + analysisOverviewHtml() +
+            // ブラケットの目安は短いので、いちばん上に横長に置く
+            '<div id="bracketPanel" class="analysis-panel full">' +
+            analysisTitleHtml('bracketPanel', '🏷️ ブラケットの目安', '', 'Game Changer の枚数などから、このデッキが入れる最低のブラケット（統率者戦のパワー帯）を見積もります') +
+            '<div id="bracketBody" class="bracket-body"></div>' +
+            '</div>' +
             '<div id="archetypeCheckerPanel" class="analysis-panel">' +
             analysisTitleHtml('archetypeCheckerPanel', '📊 アーキタイプ枠チェッカー', '<span id="archetypeTotalInfo"></span>') +
             '<div id="archetypeGrid" class="analysis-grid"></div>' +
@@ -682,13 +846,15 @@ function renderBuilderPreview() {
             '</div>' +
             '</div>' +
             '</div>' +
+            '</div>' +
             '</div>';
         scrollArea.appendChild(cmdSection);
         const cmdGrid = cmdSection.querySelector('#commanderPreviewGrid');
         if (showCommander) cmdGrid.appendChild(createCardWrapperElement(showCommander, false, issueTextOf(showCommander)));
         else cmdGrid.style.display = 'none';
         
-        applyAnalysisCollapse();
+        applyAnalysisTab();
+        renderBracketChecker();
         renderArchetypeChecker();
         renderManabaseChecker(masterDeck);
         renderDrawOdds();
@@ -727,6 +893,7 @@ function renderBuilderPreview() {
         candidateSection.innerHTML = '<div class="preview-section-title candidate">' +
             '<span>📌 候補カード枠・検証用 (' + candidateDeck.length + '枚)</span>' +
             '<small>マナカーブやチェッカー、一人回しには含まれません</small>' +
+            (sharedDeckViewActive ? '' : '<button type="button" class="candidate-suggest-btn" onclick="openCandidateSuggest()" title="候補カードそれぞれについて、メインのどのカードと入れ替えると数値が良くなるかを計算し、良い順に並べます">⭐ 入れ替えのおすすめ</button>') +
             '</div>' +
             '<div class="preview-grid" id="candidatePreviewGrid"></div>';
         scrollArea.appendChild(candidateSection);

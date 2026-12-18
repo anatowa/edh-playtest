@@ -75,10 +75,19 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    document.addEventListener('click', closeDeckMenuOnOutsideClick);
+
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             // 日本語入力の変換を取り消す Esc では閉じない
             if (e.isComposing || e.keyCode === 229) return;
+            // 「その他」のメニューが開いていれば、先にそれを閉じる
+            if (isDeckMenuOpen() && !isAnyModalOpen()) {
+                closeDeckMenu();
+                const menuBtn = document.getElementById('deckMenuBtn');
+                if (menuBtn) menuBtn.focus();
+                return;
+            }
             closeTopmostModal();
             return;
         }
