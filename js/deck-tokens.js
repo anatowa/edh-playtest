@@ -156,10 +156,10 @@ function renderDeckTokens(memo, src) {
     box.innerHTML = notesHtml + '<div class="deck-token-grid">' + list.map((t, i) => {
         const img = t.imageUrl
             ? '<img src="' + escapeHtml(t.imageUrl) + '" alt="' + escapeHtml(t.name) + '" loading="lazy" data-token-index="' + i + '" title="クリックで拡大">'
-            : '<div class="deck-token-noimg">' + escapeHtml(t.name) + '</div>';
+            : '<div class="deck-token-noimg">' + escapeHtml(tokenNameJa(t.name)) + '</div>';
         return '<div class="deck-token-item">' + img +
             '<div class="deck-token-name">' + escapeHtml(tokenLabelOf(t)) + ' ' + colorIdentityIconsHtml(t.colors) + '</div>' +
-            '<div class="deck-token-type">' + escapeHtml(t.typeLine) + '</div>' +
+            '<div class="deck-token-type">' + escapeHtml((tokenNameJa(t.name) !== t.name ? t.name + ' ／ ' : '') + t.typeLine) + '</div>' +
             '<div class="deck-token-from" title="' + escapeHtml(t.sources.join('\n')) + '"><span>出すカード</span> ' + escapeHtml(t.sources.join('、')) + '</div>' +
             '</div>';
     }).join('') + '</div>';
@@ -183,7 +183,7 @@ function closeDeckTokens() {
     if (modal) modal.classList.remove('show');
 }
 
-// 一人回しのトークン生成に出す候補（紋章などの補助カードは除く）
-function getDeckTokenPresetNames() {
-    return (getDeckTokenList() || []).filter(t => /^Token\b/.test(t.typeLine)).map(tokenLabelOf);
+// 一人回しのトークン生成に出す候補。一覧をまだ開いていなければ空
+function getDeckTokenPresets() {
+    return deckTokenPresets(getDeckTokenList() || []);
 }

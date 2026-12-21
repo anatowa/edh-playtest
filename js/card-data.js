@@ -1437,9 +1437,70 @@ function tokenInfoFromScryfall(cardData, partName) {
     };
 }
 
-// 一覧やトークン生成の候補に出す短い呼び名（例: 「1/1 Elemental」）
+// トークンの名前の日本語。Scryfall の関連カードは英語名しか持たないので、よく出るものだけ対応表を持つ。
+// 名前がそのまま載っているもの（宝物など）と、クリーチャー・タイプを並べた名前（「Frog Lizard」など）を訳す
+const TOKEN_NAME_JA = {
+    'Treasure': '宝物', 'Clue': '手掛かり', 'Food': '食物', 'Blood': '血', 'Map': '地図', 'Powerstone': 'パワーストーン', 'Gold': '金',
+    'Incubator': '培養器', 'Shard': '欠片', 'The Monarch': '統治者', 'The Initiative': 'イニシアチブ', "City's Blessing": '都市の承認', 'The Ring': '指輪'
+};
+const TOKEN_TYPE_JA = {
+    Advisor: 'アドバイザー', Alien: 'エイリアン', Ally: '同盟者', Angel: '天使', Ape: '類人猿', Archer: '射手', Army: '軍団', Artificer: '工匠',
+    Assassin: '暗殺者', Avatar: 'アバター', Badger: 'アナグマ', Bard: 'バード', Bat: 'コウモリ', Bear: '熊', Beast: 'ビースト', Berserker: '狂戦士',
+    Bird: '鳥', Boar: '猪', Cat: '猫', Centaur: 'ケンタウルス', Citizen: '市民', Cleric: 'クレリック', Clown: '道化師',
+    Construct: '構築物', Crab: 'カニ', Crocodile: 'クロコダイル', Demon: 'デーモン', Detective: '探偵', Devil: 'デビル', Dinosaur: '恐竜',
+    Djinn: 'ジン', Dog: '犬', Dragon: 'ドラゴン', Drake: 'ドレイク', Druid: 'ドルイド', Dryad: 'ドライアド', Dwarf: 'ドワーフ', Eldrazi: 'エルドラージ',
+    Elemental: 'エレメンタル', Elephant: '象', Elf: 'エルフ', Elk: '大鹿', Faerie: 'フェアリー', Fish: '魚', Fox: '狐',
+    Fractal: 'フラクタル', Frog: 'カエル', Fungus: 'ファンガス', Gargoyle: 'ガーゴイル', Germ: '細菌', Giant: '巨人', Gnome: 'ノーム', Goat: 'ヤギ',
+    Goblin: 'ゴブリン', God: '神', Golem: 'ゴーレム', Gremlin: 'グレムリン', Griffin: 'グリフィン', Halfling: 'ハーフリング',
+    Harpy: 'ハーピー', Hippo: 'カバ', Homunculus: 'ホムンクルス', Horror: 'ホラー', Horse: '馬', Human: '人間', Hydra: 'ハイドラ',
+    Illusion: 'イリュージョン', Imp: 'インプ', Inkling: '墨獣', Insect: '昆虫', Kavu: 'カヴー', Kithkin: 'キスキン', Knight: '騎士', Kobold: 'コボルド',
+    Kor: 'コー', Kraken: 'クラーケン', Leviathan: 'リバイアサン', Lizard: 'トカゲ', Mercenary: '傭兵', Merfolk: 'マーフォーク', Minotaur: 'ミノタウルス',
+    Mite: 'ダニ', Monk: 'モンク', Monkey: '猿', Mouse: 'ハツカネズミ', Myr: 'マイア', Nightmare: 'ナイトメア', Ninja: '忍者', Noble: '貴族',
+    Nymph: 'ニンフ', Octopus: 'タコ', Ogre: 'オーガ', Ooze: 'ウーズ', Orc: 'オーク', Otter: 'カワウソ', Ox: '雄牛', Peasant: '農民',
+    Pegasus: 'ペガサス', Pest: '邪魔者', Phoenix: 'フェニックス', Phyrexian: 'ファイレクシアン', Pilot: '操縦士',
+    Pirate: '海賊', Plant: '植物', Rabbit: '兎', Raccoon: 'アライグマ', Rat: 'ネズミ', Rebel: 'レベル',
+    Rhino: 'サイ', Robot: 'ロボット', Rogue: 'ならず者', Samurai: '侍', Saproling: '苗木', Satyr: 'サテュロス', Scarecrow: 'カカシ', Scion: '末裔',
+    Scout: 'スカウト', Serpent: '海蛇', Servo: '霊気装置', Shade: 'シェイド', Shaman: 'シャーマン', Shapeshifter: '多相の戦士', Shark: 'サメ',
+    Sheep: '羊', Skeleton: 'スケルトン', Sliver: 'スリヴァー', Snake: '蛇', Soldier: '兵士', Spawn: '落とし子', Specter: 'スペクター',
+    Sphinx: 'スフィンクス', Spider: '蜘蛛', Spirit: 'スピリット', Squid: 'イカ', Squirrel: 'リス',
+    Thopter: '飛行機械', Thrull: 'スラル', Treefolk: 'ツリーフォーク', Troll: 'トロール', Turtle: '海亀', Unicorn: 'ユニコーン', Vampire: '吸血鬼',
+    Vedalken: 'ヴィダルケン', Wall: '壁', Warlock: '邪術師', Warrior: '戦士', Weird: '奇魔', Whale: '鯨', Wizard: 'ウィザード', Wolf: '狼',
+    Wraith: 'レイス', Wurm: 'ワーム', Zombie: 'ゾンビ'
+};
+const TOKEN_COLOR_JA = { W: '白', U: '青', B: '黒', R: '赤', G: '緑' };
+
+// 対応表にある名前は日本語にし、無いものは英語のまま返す（一部だけ訳した名前にはしない）
+function tokenNameJa(name) {
+    const text = String(name || '');
+    if (Object.prototype.hasOwnProperty.call(TOKEN_NAME_JA, text)) return TOKEN_NAME_JA[text];
+    const emblem = /^(.+) Emblem$/.exec(text);
+    if (emblem) return emblem[1] + ' の紋章';
+    const words = text.split(' ');
+    if (words.length > 0 && words.every(w => Object.prototype.hasOwnProperty.call(TOKEN_TYPE_JA, w))) return words.map(w => TOKEN_TYPE_JA[w]).join('・');
+    return text;
+}
+
+// 一覧やトークン生成の候補に出す短い呼び名（例: 「1/1 エレメンタル」）
 function tokenLabelOf(token) {
-    return (token.pt ? token.pt + ' ' : '') + token.name;
+    return (token.pt ? token.pt + ' ' : '') + tokenNameJa(token.name);
+}
+
+// 一人回しのトークン生成に出す候補（紋章などの補助カードは除く）。
+// 呼び名が重なるもの（色違いの 1/1 兵士など）は色を添えて見分け、それでも重なれば先のものだけ残す
+function deckTokenPresets(list) {
+    const tokens = (list || []).filter(t => /^Token\b/.test(t.typeLine));
+    const count = {};
+    tokens.forEach(t => { count[tokenLabelOf(t)] = (count[tokenLabelOf(t)] || 0) + 1; });
+    const used = new Set();
+    const presets = [];
+    tokens.forEach(t => {
+        let name = tokenLabelOf(t);
+        if (count[name] > 1) name += '（' + ((t.colors || []).map(c => TOKEN_COLOR_JA[c] || '').join('') || '無色') + '）';
+        if (used.has(name)) return;
+        used.add(name);
+        presets.push({ name: name, imageUrl: t.imageUrl || '', typeLine: t.typeLine, text: t.text || '' });
+    });
+    return presets;
 }
 
 // 同じトークンかどうかを見分ける鍵。名前が同じでも、サイズ・色・能力が違えば別物として並べる
