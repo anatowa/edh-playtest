@@ -74,6 +74,7 @@ const MODAL_CLOSERS = [
     ['swapModal', () => closeSwapModal()],
     ['candidateSuggestModal', () => closeCandidateSuggest()],
     ['roleSearchModal', () => closeRoleSearch()],
+    ['deckTokensModal', () => closeDeckTokens()],
     ['tagModal', () => closeTagModal()],
     ['peekModal', () => closePeekModal()],
     ['searchModal', () => closeSearchModal()],

@@ -115,6 +115,7 @@
                 <div class="deck-stats-panel" id="deckStatsPanel" style="display:none;">
                     <button class="viewer-open-btn" id="viewerOpenBtn" style="display:none;" onclick="openBuilderViewer()" title="表示中のカードを拡大して1枚ずつ見ます（← → キーやスワイプで移動）">🔍 1枚ずつ見る</button>
                     <button class="viewer-open-btn hand" id="openingHandBtn" style="display:none;" onclick="openOpeningHand()">🎴 初手7枚を見る</button>
+                    <button class="viewer-open-btn hand" id="deckTokensBtn" style="display:none;" onclick="openDeckTokens()" title="このデッキのカードが出すトークン・紋章などを一覧にします（実物で遊ぶ前の準備物の確認に）">🪙 トークン一覧</button>
                     <div class="deck-total">
                         総枚数 <span id="totalDeckCount">0</span>
                     </div>
@@ -732,6 +733,24 @@
         </div>
     </div>
 
+    <!-- デッキが出すトークンなどの一覧 -->
+    <div class="modal-overlay" id="deckTokensModal" onclick="if (event.target === this) closeDeckTokens()">
+        <div class="modal-card deck-tokens-modal">
+            <div class="modal-head">
+                <div>
+                    <b>🪙 このデッキが出すトークンなど</b>
+                    <div class="sub" id="deckTokensSub"></div>
+                </div>
+                <div class="head-actions">
+                    <button class="secondary-btn" id="deckTokensCopyBtn" onclick="copyDeckTokenList()" title="一覧を文字でコピーします" disabled>📋 コピー</button>
+                    <button class="secondary-btn accent" onclick="closeDeckTokens()">閉じる</button>
+                </div>
+            </div>
+            <div class="modal-body deck-tokens-body" id="deckTokensBody"></div>
+            <div class="ver-foot">統率者とメインデッキのカードを Scryfall の「関連カード」で調べています（名前は英語）。ルール文にトークンなどの語があるカードの名前だけを送ります。コピーして出すトークンなど、関連カードに載っていないものは出ません</div>
+        </div>
+    </div>
+
     <!-- 候補カード全体の入れ替えのおすすめ -->
     <div class="modal-overlay" id="candidateSuggestModal" onclick="if (event.target === this) closeCandidateSuggest()">
         <div class="modal-card cand-modal">
@@ -937,6 +956,7 @@
     <script src="js/deck-compare.js"></script>
     <script src="js/deck-versions.js"></script>
     <script src="js/backup.js"></script>
+    <script src="js/deck-tokens.js"></script>
     <script src="js/play.js"></script>
     <script src="js/play-modals.js"></script>
     <script src="js/play-board.js"></script>

@@ -238,11 +238,14 @@ function updateTokenModal() {
     if (grid) {
         grid.innerHTML = '';
         const recents = recentTokenNames.map(name => ({ name, recent: true }));
-        recents.concat(TOKEN_PRESETS).forEach(preset => {
+        // デッキ構築の「トークン一覧」を開いてあれば、このデッキが出すトークンを先に並べる
+        const fromDeck = getDeckTokenPresetNames().filter(name => !recentTokenNames.includes(name)).map(name => ({ name, deck: true }));
+        recents.concat(fromDeck, TOKEN_PRESETS).forEach(preset => {
             const btn = document.createElement('button');
-            btn.className = 'token-preset' + (preset.recent ? ' recent' : '') + (preset.name === current ? ' selected' : '');
+            btn.className = 'token-preset' + (preset.recent ? ' recent' : '') + (preset.deck ? ' deck' : '') + (preset.name === current ? ' selected' : '');
             btn.innerText = preset.name;
             if (preset.recent) btn.title = '最近使ったトークン';
+            if (preset.deck) btn.title = 'このデッキのカードが出すトークン';
             btn.addEventListener('click', () => setTokenPreset(preset.name, false));
             grid.appendChild(btn);
         });

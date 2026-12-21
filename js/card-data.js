@@ -1386,3 +1386,86 @@ function buildRoleSearchQuery(role, identity, japaneseOnly) {
     if (!conf || !id) return '';
     return conf.query + (japaneseOnly ? ' lang:ja' : '') + ' id<=' + id + ' f:commander order:edhrec';
 }
+
+// -------------------------------------------------------------------------
+// デッキが出すトークンなどの一覧（deck-tokens.js が Scryfall の「関連カード」を取りに行く）
+// -------------------------------------------------------------------------
+// ルール文（英語のオラクルテキスト）にこの語があるカードだけを調べる。全カードを問い合わせないようにするため
+const TOKEN_TEXT_PATTERN = /token|emblem|monarch|initiative|dungeon|the ring|daybound|nightbound|city's blessing/i;
+// Scryfall の関連カードのうち、トークン以外で一覧に出すもの（紋章、ダンジョン、「統治者」などの補助カード）
+const TOKEN_HELPER_TYPE_PATTERN = /^(Emblem|Dungeon|Card)\b/;
+
+// トークンなどを出すかもしれないカードの名前。カード情報が未取得のカードは判断できないので unknown に分ける
+function tokenSourceNames(commander, cards) {
+    const names = [];
+    const unknown = [];
+    [commander].concat(cards || []).forEach(c => {
+        if (!c || !c.name || c.isToken || names.includes(c.name) || unknown.includes(c.name)) return;
+        if (!hasCardData(c) || !c.oracleText) {
+            // 基本土地と、ルール文の無い土地は調べない
+            if (!c.isLand && !BASIC_LAND_NAMES.includes(c.name)) unknown.push(c.name);
+            return;
+        }
+        if (TOKEN_TEXT_PATTERN.test(c.oracleText)) names.push(c.name);
+    });
+    return { names: names, unknown: unknown };
+}
+
+// Scryfall のカードが持つ関連カード（all_parts）から、トークン・紋章などを取り出す
+function relatedTokenPartsOf(cardData) {
+    const parts = cardData && Array.isArray(cardData.all_parts) ? cardData.all_parts : [];
+    return parts.filter(p => p && p.id && p.id !== cardData.id &&
+        (p.component === 'token' || (p.component === 'combo_piece' && TOKEN_HELPER_TYPE_PATTERN.test(p.type_line || ''))))
+        .map(p => ({ id: p.id, name: p.name || '', typeLine: p.type_line || '' }));
+}
+
+// Scryfall のトークン1枚を、一覧に出す形にする。両面のトークンは partName に合う面を使う
+function tokenInfoFromScryfall(cardData, partName) {
+    const faces = Array.isArray(cardData.card_faces) ? cardData.card_faces : [];
+    const face = faces.find(f => f && f.name === partName) || (faces.length && !cardData.image_uris ? faces[0] : null);
+    const src = face || cardData;
+    const image = (src.image_uris && (src.image_uris.normal || src.image_uris.small)) ||
+        (cardData.image_uris && (cardData.image_uris.normal || cardData.image_uris.small)) || '';
+    const hasPt = src.power !== undefined && src.power !== null && src.toughness !== undefined && src.toughness !== null;
+    return {
+        name: src.name || cardData.name || partName || '',
+        typeLine: src.type_line || cardData.type_line || '',
+        pt: hasPt ? src.power + '/' + src.toughness : '',
+        colors: Array.isArray(src.colors) ? [...src.colors] : (Array.isArray(cardData.colors) ? [...cardData.colors] : []),
+        text: src.oracle_text || '',
+        imageUrl: image
+    };
+}
+
+// 一覧やトークン生成の候補に出す短い呼び名（例: 「1/1 Elemental」）
+function tokenLabelOf(token) {
+    return (token.pt ? token.pt + ' ' : '') + token.name;
+}
+
+// 同じトークンかどうかを見分ける鍵。名前が同じでも、サイズ・色・能力が違えば別物として並べる
+function tokenIdentityKey(token) {
+    return [token.name, token.typeLine, token.pt, (token.colors || []).join(''), token.text].join('|');
+}
+
+// sources: [{ name: デッキのカード名, partIds: [関連カードの id] }]、tokensById: id -> tokenInfoFromScryfall の結果。
+// 同じトークンは1つにまとめ、出すカードを並べる。クリーチャー、それ以外のトークン、紋章などの順
+function buildDeckTokenList(sources, tokensById) {
+    const byKey = new Map();
+    (sources || []).forEach(s => {
+        (s.partIds || []).forEach(id => {
+            const token = tokensById[id];
+            if (!token) return;
+            const key = tokenIdentityKey(token);
+            if (!byKey.has(key)) byKey.set(key, { ...token, sources: [] });
+            const entry = byKey.get(key);
+            if (!entry.sources.includes(s.name)) entry.sources.push(s.name);
+        });
+    });
+    const rank = (t) => !/^Token\b/.test(t.typeLine) ? 2 : (/Creature/.test(t.typeLine) ? 0 : 1);
+    return [...byKey.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.pt.localeCompare(b.pt));
+}
+
+// 準備物としてコピーする文面
+function deckTokenListText(list) {
+    return (list || []).map(t => tokenLabelOf(t) + '（' + t.typeLine + '）: ' + t.sources.join('、')).join('\n');
+}
