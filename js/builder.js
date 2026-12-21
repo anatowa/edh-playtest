@@ -925,7 +925,7 @@ function createCardWrapperElement(card, isCandidate = false, issueText = '') {
     }
 
     if (safeCard.backFace) {
-        badgesHtml += '<span class="role-icon-badge" style="background:#5c4d1a; color:#f1c40f;" title="両面カード（裏面: ' + escapeHtml(safeCard.backFace.name) + '）">🔄</span>';
+        badgesHtml += '<span class="role-icon-badge" style="background:rgba(240, 180, 41, 0.2); color:var(--act-yellow);" title="両面カード（裏面: ' + escapeHtml(safeCard.backFace.name) + '）">🔄</span>';
     }
 
     if (!badgesHtml) {
@@ -943,7 +943,7 @@ function createCardWrapperElement(card, isCandidate = false, issueText = '') {
 
     // onclick の中の JS 文字列として安全にしたうえで、属性値として HTML エスケープする
     const escapedName = escapeHtml(safeCard.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-    let swapBtnHtml = isCandidate ? '<div class="card-mini-actions"><button class="mini-btn" style="background:#2980b9;" onclick="openSwapModal(\'' + escapedName + '\')">🔄 メインと入替</button></div>' : '';
+    let swapBtnHtml = isCandidate ? '<div class="card-mini-actions"><button class="mini-btn" style="background:var(--act-blue);" onclick="openSwapModal(\'' + escapedName + '\')">🔄 メインと入替</button></div>' : '';
     // 一覧から直接出し入れする（統率者と、共有デッキの表示中は出さない）
     let moveBtnHtml = '';
     if (!safeCard.isCommander && !sharedDeckViewActive) {

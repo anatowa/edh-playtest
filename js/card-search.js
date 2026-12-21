@@ -140,7 +140,7 @@ function renderSearchResults(items, resultsContainer, opts) {
         else if (cardData.card_faces && cardData.card_faces[0].image_uris) { imageUrl = cardData.card_faces[0].image_uris.small; }
 
         const facesInfo = extractFacesFromScryfall(cardData);
-        const dfcBadge = facesInfo.backFace ? ' <span style="color:#f1c40f; font-size:9px;">[両面]</span>' : '';
+        const dfcBadge = facesInfo.backFace ? ' <span style="color:var(--act-yellow); font-size:10px;">[両面]</span>' : '';
 
         const div = document.createElement('div');
         div.className = 'search-result-item';

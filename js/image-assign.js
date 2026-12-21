@@ -91,7 +91,7 @@ function renderImageAssignCandidates(items, originalName) {
 
         if (!imageUrl) return;
 
-        const dfcLabel = facesInfo.backFace ? '<br><span style="color:#f1c40f; font-size:9px;">🔄 両面 (' + escapeHtml(facesInfo.backFace.name) + ')</span>' : '';
+        const dfcLabel = facesInfo.backFace ? '<br><span style="color:var(--act-yellow); font-size:10px;">🔄 両面 (' + escapeHtml(facesInfo.backFace.name) + ')</span>' : '';
 
         const itemDiv = document.createElement('div');
         itemDiv.className = 'image-assign-item';
