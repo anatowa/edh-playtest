@@ -9,54 +9,56 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <!-- このページは、ツールの使い方をまとめたマニュアル。機能を変えたら、ここも合わせて直す（AGENTS.md 参照） -->
     <style>
+        /* 色と文字はツール本体（css/style.css）にそろえる。DESIGN.md 参照 */
         :root {
-            --bg: #0f1117;
-            --surface: #161a23;
-            --surface-2: #1c202b;
-            --border: #2a3040;
-            --text: #e6e9ef;
-            --text-dim: #b3bac8;
-            --muted: #7f8799;
-            --accent: #5b8cff;
-            --accent-strong: #7aa2ff;
+            --bg: #0a0a0a;
+            --surface: #171717;
+            --surface-2: #1f1f1f;
+            --border: rgba(255, 255, 255, 0.1);
+            --text: #ededed;
+            --text-strong: #fafafa;
+            --text-dim: #b4b4b4;
+            --muted: #8a8a8a;
+            --accent: #2e6bf0;
+            --accent-strong: #7fb0ff;
             --success: #3ecf8e;
             --warn: #f0a23b;
-            --danger: #ef6464;
+            --danger: #ff6b6b;
         }
         * { box-sizing: border-box; }
         html { scroll-behavior: smooth; scroll-padding-top: 16px; }
-        body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif; font-size: 15px; line-height: 1.8; }
+        body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", Meiryo, "Noto Sans JP", sans-serif; line-break: strict; overflow-wrap: break-word; font-size: 15px; line-height: 1.8; }
         a { color: var(--accent-strong); }
         .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; gap: 32px; padding: 24px; }
         nav.toc { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; font-size: 13.5px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
-        nav.toc b { display: block; color: #fff; margin-bottom: 6px; }
+        nav.toc b { display: block; color: var(--text-strong); margin-bottom: 6px; }
         nav.toc ol { margin: 0; padding-left: 1.4em; }
         nav.toc li { margin: 2px 0; }
         nav.toc a { color: var(--text-dim); text-decoration: none; }
-        nav.toc a:hover { color: #fff; text-decoration: underline; }
+        nav.toc a:hover { color: var(--text-strong); text-decoration: underline; }
         nav.toc .open-app { display: block; margin-top: 12px; padding: 6px 10px; text-align: center; border-radius: 6px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; }
         main { min-width: 0; }
         header.page { border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 8px; }
-        h1 { font-size: 26px; margin: 0 0 4px; color: #fff; }
+        h1 { font-size: 28px; letter-spacing: 0.04em; font-feature-settings: "palt" 1; margin: 0 0 4px; color: var(--text-strong); }
         .lead { color: var(--text-dim); margin: 0; }
-        h2 { font-size: 21px; color: #fff; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-        h3 { font-size: 16.5px; color: #fff; margin: 26px 0 6px; }
+        h2 { font-size: 20px; letter-spacing: 0.04em; font-feature-settings: "palt" 1; color: var(--text-strong); margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+        h3 { font-size: 16px; letter-spacing: 0.02em; color: var(--text-strong); margin: 26px 0 6px; }
         p, ul, ol, table { margin: 8px 0; }
         ul, ol { padding-left: 1.5em; }
         li { margin: 3px 0; }
         code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
         kbd { border-bottom-width: 2px; }
-        pre { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; overflow-x: auto; font-size: 13.5px; line-height: 1.6; }
+        pre { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.6; }
         pre code { background: none; border: 0; padding: 0; }
         table { border-collapse: collapse; width: 100%; font-size: 14px; }
         th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
-        th { background: var(--surface-2); color: #fff; font-weight: 700; white-space: nowrap; }
-        .ui { display: inline-block; padding: 0 7px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface); color: #fff; font-size: 0.92em; white-space: nowrap; }
-        .note, .warn { border-left: 3px solid var(--accent); background: rgba(91, 140, 255, 0.08); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; color: var(--text-dim); }
+        th { background: var(--surface-2); color: var(--text-strong); font-weight: 700; white-space: nowrap; }
+        .ui { display: inline-block; padding: 0 7px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-strong); font-size: 0.92em; white-space: nowrap; }
+        .note, .warn { border-left: 3px solid var(--accent); background: rgba(59, 130, 246, 0.1); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; color: var(--text-dim); }
         .warn { border-left-color: var(--warn); background: rgba(240, 162, 59, 0.08); }
-        .note b, .warn b { color: #fff; }
+        .note b, .warn b { color: var(--text-strong); }
         dl { margin: 8px 0; }
-        dt { color: #fff; font-weight: 700; margin-top: 8px; }
+        dt { color: var(--text-strong); font-weight: 700; margin-top: 8px; }
         dd { margin: 2px 0 0 1.2em; color: var(--text-dim); }
         footer { margin: 48px 0 24px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); padding-top: 12px; }
         @media (max-width: 860px) {

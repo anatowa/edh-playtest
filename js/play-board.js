@@ -134,7 +134,7 @@ function createBattlefieldCardElement(safeCard, isAttachedChild = false, hostNam
         overlay.appendChild(createMiniActionRow([
             mini(safeCard.isFlipped ? '🔄 表面へ' : '🔄 裏返す', () => flipBattlefieldCardByUid(uid), {
                 title: safeCard.isFlipped ? ('表面（' + safeCard.name + '）に戻す') : ('裏面（' + safeCard.backFace.name + '）に裏返す'),
-                background: '#f39c12', color: '#000', bold: true
+                background: 'var(--act-yellow)', color: '#000', bold: true
             })
         ]));
     } else if (!safeCard.isToken) {
@@ -146,13 +146,13 @@ function createBattlefieldCardElement(safeCard, isAttachedChild = false, hostNam
     // カウンターの増減
     overlay.appendChild(createMiniActionRow([
         mini('−', () => adjustCardCounter(uid, -1), { title: 'カウンターを1減らす' }),
-        mini('＋カウンター', () => adjustCardCounter(uid, 1), { title: 'カウンターを1増やす', background: '#8e44ad', flex: '3' })
+        mini('＋カウンター', () => adjustCardCounter(uid, 1), { title: 'カウンターを1増やす', background: 'var(--act-purple)', flex: '3' })
     ]));
 
     // 装着・解除
     overlay.appendChild(createMiniActionRow([
-        mini('📎 装着', () => openAttachModal(uid), { title: '他のカードにくっつける', background: '#16a085' }),
-        safeCard.attachedToUid ? mini('📎 解除', () => detachCard(uid), { title: '装着を解除する', background: '#d35400' }) : null,
+        mini('📎 装着', () => openAttachModal(uid), { title: '他のカードにくっつける', background: 'var(--act-teal)' }),
+        safeCard.attachedToUid ? mini('📎 解除', () => detachCard(uid), { title: '装着を解除する', background: 'var(--act-orange)' }) : null,
         dfcSetupBtn
     ]));
 
@@ -367,7 +367,7 @@ function createHandCardElement(safeCard) {
         overlay.appendChild(createMiniActionRow([
             createMiniButton(safeCard.isFlipped ? '🔄 表面へ' : '🔄 裏返す', () => flipHandCardByUid(uid), {
                 title: safeCard.isFlipped ? ('表面（' + safeCard.name + '）に戻す') : ('裏面（' + safeCard.backFace.name + '）に裏返す'),
-                background: '#f39c12', color: '#000', bold: true
+                background: 'var(--act-yellow)', color: '#000', bold: true
             })
         ]));
     }
@@ -383,8 +383,8 @@ function createHandCardElement(safeCard) {
             : createMiniButton('✨ 唱える', () => castSpellFromHand(uid), { title: '唱えて墓地へ置く（インスタント・ソーサリー向け）' })
     ]));
     overlay.appendChild(createMiniActionRow([
-        createMiniButton('山札上', () => returnToLibraryTopFromHand(uid), { title: '山札の一番上に戻す', background: '#2980b9' }),
-        createMiniButton('山札下', () => returnToLibraryBottomFromHand(uid), { title: '山札の一番下に送る', background: '#8e44ad' })
+        createMiniButton('山札上', () => returnToLibraryTopFromHand(uid), { title: '山札の一番上に戻す', background: 'var(--act-blue)' }),
+        createMiniButton('山札下', () => returnToLibraryBottomFromHand(uid), { title: '山札の一番下に送る', background: 'var(--act-purple)' })
     ]));
     // 捨てる・追放する
     overlay.appendChild(createMiniActionRow([
@@ -511,7 +511,7 @@ function renderPlayBoard() {
                 // 装着したカードは、装着先のカードの少し下にずらして重ねる
                 childEl.style.marginTop = 'calc(var(--card-h) * -1 - 7px)';
                 childEl.style.marginLeft = ((idx + 1) * 8) + 'px';
-                childEl.style.borderColor = '#16a085';
+                childEl.style.borderColor = 'var(--act-teal)';
                 stackContainer.appendChild(childEl);
             });
 

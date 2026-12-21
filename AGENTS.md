@@ -31,6 +31,7 @@ npm test         # テスト（Node.js 18 以上。node --test を使う）
 index.html          画面の HTML（イベントは onclick などの属性で関数を直接呼ぶ）
 manual.html         使い方のページ（機能と数値の前提。画面上部の「📖 使い方」から開く）
 css/style.css       スタイル
+DESIGN.md           見た目の決まり（色・文字・角丸・部品の見せ方）。画面の見た目を変えるときは先に読む
 favicon.svg         ブラウザのタブに出すアイコン（favicon.png と apple-touch-icon.png は、これを書き出したもの。絵を変えたら3つとも直す）
 js/                 機能ごとのスクリプト（下の表）
 server.js           ローカルサーバー（静的配信と、価格調査のための WONDER 中継。Node.js 18 以上、依存なし）
@@ -110,6 +111,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 - 既存のコードの書き方（インデント4スペース、セミコロンあり、シングルクォート）に合わせる。
 - 改行コードは LF（`.gitattributes` で統一している）。
 - 頼まれていない整形や、関係のない箇所の書き換えをしない。差分は目的の変更だけにする。
+- **見た目は `DESIGN.md` に従う。** 色・文字の大きさ・角丸は `css/style.css` の `:root` にある変数（`--surface`、`--fs-md`、`--r-md` など）を使い、値を直接書かない。変数に無い値が要るときは、`DESIGN.md` と `:root` に足してから使う。
 
 ## 使い方のページ（manual.html）
 
