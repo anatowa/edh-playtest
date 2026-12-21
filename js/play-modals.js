@@ -238,11 +238,14 @@ function updateTokenModal() {
     if (grid) {
         grid.innerHTML = '';
         const recents = recentTokenNames.map(name => ({ name, recent: true }));
-        recents.concat(TOKEN_PRESETS).forEach(preset => {
+        // デッキ構築の「トークン一覧」を開いてあれば、このデッキが出すトークンを先に並べる
+        const fromDeck = getDeckTokenPresets().map(p => ({ name: p.name, deck: true }));
+        recents.concat(fromDeck, TOKEN_PRESETS).forEach(preset => {
             const btn = document.createElement('button');
-            btn.className = 'token-preset' + (preset.recent ? ' recent' : '') + (preset.name === current ? ' selected' : '');
+            btn.className = 'token-preset' + (preset.recent ? ' recent' : '') + (preset.deck ? ' deck' : '') + (preset.name === current ? ' selected' : '');
             btn.innerText = preset.name;
             if (preset.recent) btn.title = '最近使ったトークン';
+            if (preset.deck) btn.title = 'このデッキのカードが出すトークン（絵つきで出ます）';
             btn.addEventListener('click', () => setTokenPreset(preset.name, false));
             grid.appendChild(btn);
         });
@@ -272,7 +275,9 @@ function createTokensToBattlefield() {
     const rawName = nameInput ? nameInput.value.trim() : '';
     const tokenName = rawName || 'トークン';
     const count = readTokenCount();
-    if (rawName && !TOKEN_PRESETS.some(p => p.name === rawName)) {
+    // デッキのトークン一覧にある名前なら、その絵とタイプで出す
+    const deckToken = getDeckTokenPresets().find(p => p.name === rawName) || null;
+    if (rawName && !deckToken && !TOKEN_PRESETS.some(p => p.name === rawName)) {
         recentTokenNames = [rawName].concat(recentTokenNames.filter(n => n !== rawName)).slice(0, TOKEN_RECENT_MAX);
     }
     const isLand = !!(isLandCheck && isLandCheck.checked);
@@ -281,8 +286,9 @@ function createTokensToBattlefield() {
         const tokenCard = createSafeCardObject({
             uid: 'token_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
             name: tokenName,
-            imageUrl: '',
-            typeLine: isLand ? 'Token Land' : 'Token',
+            imageUrl: deckToken ? deckToken.imageUrl : '',
+            typeLine: deckToken ? deckToken.typeLine : (isLand ? 'Token Land' : 'Token'),
+            oracleText: deckToken ? deckToken.text : '',
             isLand: isLand,
             isToken: true,
             counters: 0,
