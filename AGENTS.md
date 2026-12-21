@@ -31,6 +31,7 @@ npm test         # テスト（Node.js 18 以上。node --test を使う）
 index.html          画面の HTML（イベントは onclick などの属性で関数を直接呼ぶ）
 manual.html         使い方のページ（機能と数値の前提。画面上部の「📖 使い方」から開く）
 css/style.css       スタイル
+favicon.svg         ブラウザのタブに出すアイコン（favicon.png と apple-touch-icon.png は、これを書き出したもの。絵を変えたら3つとも直す）
 js/                 機能ごとのスクリプト（下の表）
 server.js           ローカルサーバー（静的配信と、価格調査のための WONDER 中継。Node.js 18 以上、依存なし）
 lib/wonder.js       WONDER の HTML 解析と問い合わせ URL の組み立て（server.js と worker/ で共有。CommonJS）
