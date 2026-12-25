@@ -29,7 +29,7 @@
 
 - **Danger** (`#ff6b6b` / `--danger`): 削除、足りない、禁止
 - **Warning** (`#f0a23b` / `--warn`): 注意、多すぎる
-- **Success** (`#3ecf8e` / `--success`): 適正、そろっている
+- **Success** (`#3ecf8e` / `--success`): 適正、そろっている。面を薄く染めるときは `--success-soft`（所持チェック中の帯）
 - **Gold** (`#e2b84d` / `--gold`): 統率者、トークン
 
 ### Neutral（無彩色）

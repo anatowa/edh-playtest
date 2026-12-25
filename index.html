@@ -153,6 +153,7 @@
                     <span class="stat-badge active" id="deckCmcChip" hidden onclick="filterByCmc(currentCmcFilter)" title="マナカーブの棒で絞り込み中。クリックで解除"></span>
                     <button class="filter-clear-btn" id="deckFilterClearBtn" hidden onclick="clearDeckFilters()" title="枠・種別・カード名・色・マナ総量などの絞り込みをすべて解除して、全部のカードを表示します">✕ 絞り込みを解除</button>
                     <span class="deck-tools-spacer"></span>
+                    <button class="owned-mode-btn" id="ownedModeBtn" aria-pressed="false" onclick="toggleOwnedCheckMode()" title="持っているカードに印を付けます。押している間は、カードを押すと「持ってる／持ってない」が切り替わります（印はデッキごとに保存します）">☑ 所持チェック</button>
                     <span class="view-mode-group" title="メインデッキの見せ方">
                         <button class="view-mode-btn active" data-mode="grid" onclick="setDeckViewMode('grid')" title="カード画像を並べる">▦ 画像</button>
                         <button class="view-mode-btn" data-mode="list" onclick="setDeckViewMode('list')" title="名前とマナ・コストだけを並べて、デッキ全体を一度に見る">☰ リスト</button>
@@ -166,6 +167,21 @@
                         <option value="name">名前順</option>
                     </select>
                     </span>
+                </div>
+
+                <!-- 所持チェック中だけ出す帯（枚数、絞り込み、まとめて切り替え、持っていないカードのコピー） -->
+                <div class="owned-bar" id="ownedBar" hidden>
+                    <span class="owned-bar-hint">カードを押すと、持ってる／持ってない が切り替わります</span>
+                    <span class="owned-bar-count" id="ownedBarCount"></span>
+                    <span class="view-mode-group" title="メインデッキを、持ってる／持ってないで絞り込みます">
+                        <button class="view-mode-btn owned-filter-btn active" data-owned="all" onclick="setOwnedFilter('all')">すべて</button>
+                        <button class="view-mode-btn owned-filter-btn" data-owned="owned" onclick="setOwnedFilter('owned')">持ってる</button>
+                        <button class="view-mode-btn owned-filter-btn" data-owned="missing" onclick="setOwnedFilter('missing')">持ってない</button>
+                    </span>
+                    <span class="deck-tools-spacer"></span>
+                    <button class="secondary-btn" onclick="markShownCardsOwned(true)" title="いま画面に出ているカードを、すべて「持ってる」にします（種別などで絞り込んでから使うと、土地だけ・クリーチャーだけをまとめて付けられます）">表示中をすべて持ってるに</button>
+                    <button class="secondary-btn" onclick="markShownCardsOwned(false)" title="いま画面に出ているカードを、すべて「持ってない」に戻します">すべて持ってないに</button>
+                    <button class="secondary-btn" id="ownedCopyBtn" onclick="copyMissingCards()" title="統率者とメインデッキのうち、持っていないカードを「枚数 カード名」の行でコピーします">📋 持ってないカードをコピー</button>
                 </div>
 
                 <!-- アーキタイプ・役割フィルタ -->
@@ -460,7 +476,7 @@
                         <textarea id="priceCards" rows="9" spellcheck="false" placeholder="4 稲妻&#10;Counterspell x2&#10;思考囲い&#10;# 先頭が # の行は無視されます"></textarea>
                         <p class="hint">1 行に 1 枚。「4 稲妻」「Counterspell x2」のように枚数を指定できます。日本語名・英語名どちらでも可（完全一致）。枚数は 1 種につき 4 枚までで、同じカードが複数行にあれば 1 つにまとめます（枚数は大きいほう）。一度に調べられるのは 120 種までです。</p>
                         <div class="input-actions">
-                            <button type="button" class="secondary-btn small" id="priceFromDeck" title="デッキ構築画面のメインデッキをカードリストに入れます">📋 デッキリストを読み込む</button>
+                            <button type="button" class="secondary-btn small" id="priceFromDeck" title="デッキ構築画面のメインデッキをカードリストに入れます（所持チェックで「持ってる」にしたカードは入れません）">📋 デッキリストを読み込む</button>
                             <button type="button" class="secondary-btn small" id="priceClear">クリア</button>
                         </div>
                     </div>
@@ -980,6 +996,7 @@
     <script src="js/backup.js"></script>
     <script src="js/deck-tokens.js"></script>
     <script src="js/deck-tutors.js"></script>
+    <script src="js/owned-cards.js"></script>
     <script src="js/play.js"></script>
     <script src="js/play-modals.js"></script>
     <script src="js/play-board.js"></script>

@@ -1301,6 +1301,7 @@ function sanitizeBackupDeck(deck) {
     const out = { name: String(deck.name || '名前のないデッキ'), list: deck.list, candidate: typeof deck.candidate === 'string' ? deck.candidate : '' };
     if (deck.customCardData && typeof deck.customCardData === 'object' && !Array.isArray(deck.customCardData)) out.customCardData = deck.customCardData;
     if (typeof deck.rolesRuleVersion === 'number') out.rolesRuleVersion = deck.rolesRuleVersion;
+    if (Array.isArray(deck.ownedCards)) out.ownedCards = normalizeOwnedCards(deck.ownedCards);
     return out;
 }
 
@@ -1745,4 +1746,47 @@ function deckTutorListText(result) {
         '  ' + cl.label + (cl.count ? '（' + cl.count + '）' : '') + (cl.from ? '［' + cl.from + 'から］' : '') + (cl.dest ? ' → ' + cl.dest : '') + ': ' +
         (cl.any ? 'デッキのどのカードでも' : cl.unparsed ? '（条件を読めませんでした）' : cl.targets.length === 0 ? (cl.named ? '（名前で探す効果）' : '対象なし') : cl.targets.map(x => x.card.name + (x.count > 1 ? ' ×' + x.count : '')).join('、'))
     ).join('\n')).join('\n');
+}
+
+// =========================================================================
+// 所持チェック（持っているカードの印）
+// =========================================================================
+// 持っているカードは、デッキごとに、カード名（かっこ書きを除き、小文字にそろえたもの）の配列で覚える（デッキの ownedCards）。
+// 同じカードでも、日本語名と英語名のように書き方が違うと別のカードとして扱う（名前だけで見分けているため）
+function ownedCardKey(name) {
+    return normalizeCardNameKey(name);
+}
+
+// 保存してあった値を、重複のない文字列の配列にそろえる（壊れていたら空）
+function normalizeOwnedCards(value) {
+    const out = [];
+    (Array.isArray(value) ? value : []).forEach(v => {
+        const key = typeof v === 'string' ? ownedCardKey(v) : '';
+        if (key && !out.includes(key)) out.push(key);
+    });
+    return out;
+}
+
+// デッキのカード（統率者とメイン）を、持っている枚数と持っていないカードに分ける。
+// ownedKeys は ownedCardKey の配列。戻り値: { total, owned, missing: [{ name, count }] }（missing はデッキの順）
+function summarizeOwnedCards(cards, ownedKeys) {
+    const keys = ownedKeys || [];
+    const missing = [];
+    let total = 0;
+    let owned = 0;
+    (cards || []).forEach(c => {
+        if (!c || !c.name) return;
+        total++;
+        const key = ownedCardKey(c.name);
+        if (keys.includes(key)) { owned++; return; }
+        const hit = missing.find(m => m.key === key);
+        if (hit) hit.count++;
+        else missing.push({ key: key, name: c.name, count: 1 });
+    });
+    return { total: total, owned: owned, missing: missing.map(m => ({ name: m.name, count: m.count })) };
+}
+
+// 持っていないカードを、デッキリストと同じ「枚数 カード名」の行にする
+function missingCardListText(missing) {
+    return (missing || []).map(m => m.count + ' ' + m.name).join('\n');
 }

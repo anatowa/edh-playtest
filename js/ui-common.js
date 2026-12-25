@@ -196,6 +196,9 @@ function switchTab(tabName) {
         if (view) view.classList.toggle('active', key === name);
     });
 
+    // 選んでいるデッキの持っていないカードを、カードリストに入れておく
+    if (name === 'price') autoFillPriceCardsFromDeck();
+
     if (name === 'play') {
         const validCards = (masterDeck || []).filter(c => c && typeof c === 'object');
         const emptyState = document.getElementById('playEmptyState');

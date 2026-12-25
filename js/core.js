@@ -21,6 +21,9 @@ let currentSortMode = 'list';
 let currentIssueFilter = false;
 // メインデッキの見せ方。'grid' = カード画像の格子、'list' = 名前とマナ・コストだけの列
 let currentViewMode = 'grid';
+// 所持チェック中か（カードを押すと、持ってる／持ってないが切り替わる）と、そのときの絞り込み（'all' / 'owned' / 'missing'）
+let ownedCheckMode = false;
+let currentOwnedFilter = 'all';
 let editingCardUid = null;
 let currentCandidateToSwap = null;
 let attachingSourceUid = null;

@@ -21,6 +21,7 @@
     --danger: #ff6b6b;
     --danger-soft: rgba(255, 107, 107, 0.14);
     --success: #3ecf8e;
+    --success-soft: rgba(62, 207, 142, 0.1);
     --warn: #f0a23b;
     /* 一人回しの操作ボタンの色分け（行き先や種類ごと） */
     --act-green: #1f9d5b;
@@ -2305,6 +2306,45 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .deck-rule-warn[hidden] { display: none; }
 .card-wrapper.rule-issue { border-color: rgba(229, 83, 61, 0.9); box-shadow: 0 0 0 2px rgba(229, 83, 61, 0.35); }
 .rule-issue-chip { position: absolute; left: 4px; right: 4px; top: 4px; z-index: 2; padding: 3px 4px; font-size: var(--fs-xs); font-weight: 800; text-align: center; color: var(--text-strong); background: rgba(200, 50, 35, 0.92); border-radius: var(--r-sm); pointer-events: none; }
+
+/* 所持チェック。ボタンを押している間だけ、カードに「持ってる／持ってない」の印を出す */
+.owned-mode-btn { flex: none; padding: 5px 11px; font-family: inherit; font-size: var(--fs-md); font-weight: 600; color: var(--text-dim); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer; white-space: nowrap; }
+.owned-mode-btn:hover { color: var(--text-strong); border-color: var(--border-strong); }
+.owned-mode-btn.active { color: var(--on-inverse); background: var(--success); border-color: var(--success); }
+.owned-bar { padding: 8px 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--border); background: var(--success-soft); }
+.owned-bar[hidden], .owned-mode-btn[hidden] { display: none; }
+.owned-bar .secondary-btn { padding: 5px 10px; font-size: var(--fs-sm); }
+.owned-bar-hint { font-size: var(--fs-sm); color: var(--text-dim); }
+.owned-bar-count { font-size: var(--fs-md); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.owned-bar-count b { font-size: var(--fs-lg); color: var(--success); }
+.owned-bar-missing { margin-left: 10px; padding: 2px 9px; font-size: var(--fs-sm); font-weight: 700; color: var(--warn); border: 1px solid var(--warn); border-radius: 999px; }
+.owned-bar-missing.done { color: var(--success); border-color: var(--success); }
+/* 画像表示: 印のボタンをカードの絵いっぱいにかぶせて、どこを押しても切り替わるようにする */
+.card-frame .owned-mark { position: absolute; inset: 0; z-index: 4; display: flex; align-items: flex-start; justify-content: center; padding: 6px 4px 0; font-family: inherit; background: transparent; border: 2px solid transparent; border-radius: 4.75% / 3.5%; cursor: pointer; }
+.card-frame .owned-mark:hover { border-color: var(--border-strong); }
+.card-frame .owned-mark.owned { border-color: var(--success); }
+.owned-mark-label { padding: 2px 8px; font-size: var(--fs-xs); font-weight: 800; white-space: nowrap; color: var(--text-dim); background: rgba(10, 10, 10, 0.85); border: 1px solid var(--border-strong); border-radius: 999px; }
+.owned-mark.owned .owned-mark-label { color: var(--on-inverse); background: var(--success); border-color: var(--success); }
+/* 持っていないカードは絵を沈めて、ひと目で分かるようにする */
+.card-wrapper.owned-check:not(.is-owned) .card-visual { filter: grayscale(0.85) brightness(0.55); }
+.card-wrapper.owned-check .card-overlay { display: none; }
+/* リスト表示: 行の先頭に印を置く */
+.deck-row .owned-mark { flex: none; padding: 0; font-family: inherit; background: transparent; border: none; cursor: pointer; }
+/* 行は幅が狭いので、文字は出さずにチェックの箱だけにする（文字は読み上げ用に残す） */
+.deck-row .owned-mark-label { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; font-size: 0; border-radius: var(--r-xs); }
+.deck-row .owned-mark.owned .owned-mark-label::before { content: "✓"; font-size: var(--fs-sm); }
+.deck-row.owned-check:not(.is-owned) .deck-row-name { color: var(--muted); }
+.deck-row.owned-check .deck-row-tag { display: none; }
+
+/* ふだんの一覧に出す所持の印（押せない）。持ってるは小さな緑の丸、持ってないは文字つきの札にして、買うカードが目に入るようにする */
+.owned-flag { position: absolute; left: 4px; top: 4px; z-index: 2; display: grid; place-items: center; font-size: var(--fs-2xs); font-weight: 800; white-space: nowrap; pointer-events: none; border-radius: 999px; }
+.owned-flag.owned { width: 18px; height: 18px; color: var(--on-inverse); background: var(--success); box-shadow: var(--shadow-s); }
+.owned-flag.missing { padding: 2px 7px; color: var(--warn); background: rgba(10, 10, 10, 0.88); border: 1px solid var(--warn); }
+/* 決まりごとの警告の札が上に出ているときは、その下に置く */
+.card-wrapper.rule-issue .owned-flag { top: 28px; }
+/* リスト表示: 行の先頭に、同じ幅で置く（名前の頭がそろうように） */
+.deck-row .owned-flag { position: static; flex: none; width: 16px; height: 16px; padding: 0; font-size: var(--fs-2xs); box-shadow: none; }
+.deck-row .owned-flag.missing { font-size: 0; border-radius: var(--r-xs); border-color: var(--warn); background: transparent; }
 
 /* メインデッキの見せ方の切り替え */
 .view-mode-group { display: inline-flex; flex: none; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }

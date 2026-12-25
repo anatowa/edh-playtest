@@ -492,7 +492,7 @@ function filterCardType(typeKey) {
 // ---- デッキ一覧の絞り込み（カード名・マナ総量・色）と並べ替え ----
 function isDeckFiltered() {
     return currentFilterType !== 'all' || currentTagFilter !== 'all' || currentNameFilter.trim() !== '' ||
-        currentCmcFilter !== 'all' || currentColorFilter !== 'all' || currentIssueFilter;
+        currentCmcFilter !== 'all' || currentColorFilter !== 'all' || currentIssueFilter || currentOwnedFilter !== 'all';
 }
 
 function setDeckNameFilter(value) {
@@ -540,7 +540,7 @@ function createDeckRowElement(safeCard, issueText) {
     const row = document.createElement('div');
     row.className = 'deck-row' + (issueText ? ' rule-issue' : '');
     const costHtml = manaCostSymbols(safeCard.manaCost).map(sym => '<i class="ms ms-' + sym + ' ms-cost"></i>').join('');
-    row.innerHTML = '<span class="deck-row-name" title="' + escapeHtml(safeCard.name + (issueText ? '（' + issueText + '）' : '')) + '">' +
+    row.innerHTML = (ownedCheckMode ? ownedMarkHtml(safeCard.name) : ownedFlagHtml(safeCard.name)) + '<span class="deck-row-name" title="' + escapeHtml(safeCard.name + (issueText ? '（' + issueText + '）' : '')) + '">' +
         (issueText ? '⚠ ' : '') + escapeHtml(safeCard.name) + '</span>' +
         '<span class="deck-row-cost">' + costHtml + '</span>' +
         '<button class="deck-row-tag" title="枠・マナソースのタグを編集">🏷️</button>' +
@@ -564,8 +564,11 @@ function createDeckRowElement(safeCard, issueText) {
         row.addEventListener('mouseenter', () => showHoverPreviewFor(row, safeCard.imageUrl));
         row.addEventListener('mouseleave', hideHoverPreview);
     }
+    if (ownedCheckMode) attachOwnedMark(row, safeCard.name);
     row.addEventListener('click', () => {
         hideHoverPreview();
+        // 所持チェック中は、行のどこを押しても印を切り替える
+        if (ownedCheckMode) { toggleCardOwned(safeCard.name); return; }
         const items = collectBuilderViewerItems();
         const idx = items.findIndex(it => it.el === row);
         if (idx >= 0) openCardViewer(items, idx);
@@ -586,6 +589,7 @@ function clearDeckFilters() {
     currentCmcFilter = 'all';
     currentColorFilter = 'all';
     currentIssueFilter = false;
+    currentOwnedFilter = 'all';
     renderBuilderPreview();
 }
 
@@ -607,6 +611,7 @@ function updateDeckToolsRow() {
     }
     const clearBtn = document.getElementById('deckFilterClearBtn');
     if (clearBtn) clearBtn.hidden = !isDeckFiltered();
+    updateOwnedBar();
 }
 
 function filterByTag(tagKey) {
@@ -792,6 +797,8 @@ function renderBuilderPreview() {
     const issueCount = masterDeck.concat(masterCommander ? [masterCommander] : []).filter(c => issueTextOf(c)).length;
     if (issueCount === 0) currentIssueFilter = false;
     if (currentIssueFilter) displayMainCards = displayMainCards.filter(c => issueTextOf(c));
+    // 所持チェック中の「持ってる／持ってない」の絞り込み
+    if (currentOwnedFilter !== 'all') displayMainCards = displayMainCards.filter(c => isCardOwned(c.name) === (currentOwnedFilter === 'owned'));
     const warnEl = document.getElementById('deckRuleWarn');
     if (warnEl) {
         warnEl.hidden = issueCount === 0;
@@ -963,12 +970,17 @@ function createCardWrapperElement(card, isCandidate = false, issueText = '') {
     wrapper.innerHTML = '<div class="card-frame">' +
         '<div class="card-visual">' + imgHtml + '</div>' + issueHtml +
         '<div class="card-overlay">' + swapBtnHtml + assignImgBtnHtml + moveBtnHtml + '</div>' +
+        // 所持チェック中は、画像の上に印をかぶせる（拡大表示やボタンの代わりに、押すと印が切り替わる）
+        // ふだんは、押せない小さな印だけを出す
+        (ownedCheckMode ? ownedMarkHtml(safeCard.name) : ownedFlagHtml(safeCard.name)) +
         '</div>' +
         '<div class="card-tags-row">' +
         '<div class="card-icon-badges">' + badgesHtml + '</div>' +
         '</div>' +
         '<div class="card-name" title="' + escapeHtml(safeCard.name) + '">' + escapeHtml(safeCard.name) + '</div>';
     
+    if (ownedCheckMode) attachOwnedMark(wrapper, safeCard.name);
+
     const imgEl = wrapper.querySelector('img');
     if (imgEl && safeCard.imageUrl) {
         wrapper.dataset.viewerImg = safeCard.imageUrl;
