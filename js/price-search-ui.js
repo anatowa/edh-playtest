@@ -1163,10 +1163,21 @@ function autoFillPriceCardsFromDeck() {
     try { auto = (localStorage.getItem(PRICE_LS.autoCards) || '').trim(); } catch (e) { auto = ''; }
     if (current && current !== auto) return;
     const list = priceListFromCurrentDeck();
-    if (!list.missingOnly || !list.text || list.text === current) return;
+    if (!list.missingOnly || list.text === current) return;
+    // 全部持っているデッキなら、前に入れたリストを空にする
     setPriceCardsFromDeck(list.text);
     rememberPriceAutoCards(list.text);
-    showToast('持っていないカード ' + list.kinds + '種をカードリストに入れました');
+    if (list.text) showToast('持っていないカード ' + list.kinds + '種をカードリストに入れました');
+}
+
+// デッキを切り替えたとき、カードリストを選んだデッキの持っていないカードに入れ替える（全部持っていれば空にする）。
+// 前のデッキのカードが残ると、違うデッキの価格を調べてしまうため、手で書き換えたリストでも入れ替える
+function fillPriceCardsForSelectedDeck() {
+    if (!priceEl('priceCards') || sharedDeckViewActive) return;
+    const list = priceListFromCurrentDeck();
+    const text = list.missingOnly ? list.text : '';
+    setPriceCardsFromDeck(text);
+    rememberPriceAutoCards(text);
 }
 
 // ---------- 起動 ----------

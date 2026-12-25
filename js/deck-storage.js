@@ -119,6 +119,8 @@ function switchSelectedDeck() {
     currentDeckId = selector.value;
     loadCurrentDeckIntoTextarea();
     loadDeckData({ silent: true });
+    // 価格調査のカードリストも、選んだデッキの持っていないカードに入れ替える
+    fillPriceCardsForSelectedDeck();
     showToast("「" + decksData[currentDeckId].name + "」に切り替えました");
 }
 
@@ -232,6 +234,7 @@ async function deleteCurrentDeck() {
     updateDeckSelectorOptions(currentDeckId);
     loadCurrentDeckIntoTextarea();
     loadDeckData({ silent: true });
+    fillPriceCardsForSelectedDeck();
     showToast("デッキ「" + deckName + "」を削除しました");
 }
 
