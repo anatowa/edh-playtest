@@ -1004,6 +1004,7 @@ function openBuilderViewer() {
 function updateViewerOpenButton() {
     updateOpeningHandButton();
     updateDeckTokensButton();
+    updateDeckTutorsButton();
     const btn = document.getElementById('viewerOpenBtn');
     if (!btn) return;
     const count = collectBuilderViewerItems().length;
