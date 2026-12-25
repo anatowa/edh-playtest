@@ -62,6 +62,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 | `deck-versions.js` | デッキの版（今のリストに名前を付けて残し、今のリストとの違いを見る・その版に戻す。大きく変えたときは変える前のリストを自動で残す） | 触る |
 | `deck-tokens.js` | デッキが出すトークン・紋章などの一覧（Scryfall の関連カードから集める。利用者が開いたときだけ問い合わせ、結果は保存しない。一人回しのトークン生成の候補と、そのトークンの絵にも使う。トークン名の日本語は `card-data.js` の対応表 `TOKEN_NAME_JA` / `TOKEN_TYPE_JA`） | 触る |
 | `deck-tutors.js` | デッキのサーチカードと、それぞれがメインデッキの中から探せるカードの一覧（取得済みのルール文を読むだけで、問い合わせはしない。条件の読み取りと照合は `card-data.js` の `tutorClausesOf` / `tutorSpecMatches`） | 触る |
+| `owned-cards.js` | 所持チェック（デッキ構築の一覧で、持っているカードに印を付ける。印はデッキごとに、カード名で覚える。集計と名前のそろえ方は `card-data.js` の `summarizeOwnedCards` / `ownedCardKey`） | 触る |
 | `backup.js` | 全データのバックアップと復元（デッキ・タグ・版・設定・カード情報を1つのファイルに書き出す。復元は足すだけで、今あるデッキは消さない） | 触る |
 | `play.js` | 一人回しの操作（ターン、マナ、カードの移動、ドラッグ＆ドロップ） | 触る |
 | `play-modals.js` | 一人回しのモーダル（検索、トークン、カウンター、装着、山札の上を見る、墓地・追放領域の一覧） | 触る |
@@ -89,7 +90,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
 
 - **カードは必ず `createSafeCardObject` を通した形で扱う。** 項目が欠けた古い保存データや、Scryfall から取得できなかったカードが混ざる。
 - **localStorage のキーと保存形式を変えない。** 利用者の保存済みデッキが読めなくなる。変える必要があるときは、古い形式から読み替える処理を入れる。
-  - `edh_decks_data`: デッキ一覧（デッキ名、リスト、候補、カードごとの設定）。書き込みは `persistDecksData`（`deck-storage.js`）を通す。共有 URL で開いたデッキの表示中は保存しない
+  - `edh_decks_data`: デッキ一覧（デッキ名、リスト、候補、カードごとの設定、所持チェックで「持ってる」にしたカード名の配列 `ownedCards`）。書き込みは `persistDecksData`（`deck-storage.js`）を通す。共有 URL で開いたデッキの表示中は保存しない
   - `edh_card_data_cache_v1`: カード情報のキャッシュ
   - `edh_card_search_mode`: 検索モード
   - `edh_analysis_collapsed`: デッキ構築の分析パネルのうち、閉じているもの（パネルの id の配列）。「すべて」のタブで使う
@@ -98,6 +99,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
   - `edh_keep_conditions`: キープの条件（`{ by: 'role' | 'type' | 'colors', key, min, max }` の配列。`colors` は「土地で統率者の色をすべて出せる」。デッキをまたいで1つ）
   - `edh_game_changers`: Scryfall から取った Game Changer の一覧（英語名とルール文、取得した日時）。ブラケットの目安に使い、1週間たったら取り直す
   - `edh_price_cards` / `edh_price_options` / `edh_price_results` / `edh_price_images_v1`: 価格調査のカードリスト、検索条件、前回の結果、カード画像の URL
+  - `edh_price_cards_auto`: 所持チェックの「持ってないカード」から自動で入れた価格調査のカードリスト（今のリストがこれと同じなら、手で書き換えていないとみなして、次も自動で入れ直す）
   - `edh_price_relay`: 合言葉つきの中継サーバーの URL と合言葉、接続先の選択（`mode`: `local` / `relay`。無ければ自動）
 - **WONDER（wonder.wisdom-guild.net）への問い合わせは必ず `server.js` または `worker/src/index.js` の `fetchUpstream` を通す。** 2 秒以上間隔を空けて1件ずつ送り、同じ検索は 10 分キャッシュする仕組みが入っている。Workers は要求ごとに別々のインスタンスで動くことがあり、間隔もキャッシュ（メモリ上。Cache API は `*.workers.dev` では効かない）も同じインスタンスの中でしか効かないので、中継経由のときはカード間の 2 秒待ちを画面側（`fetchPriceCard`）でも行う。WONDER の `robots.txt` は検索ページのクロールを禁止しているため、人が操作したときだけ検索する個人利用の前提を崩さない（自動で繰り返す処理を足さない）。
 - **合言葉なしで WONDER に問い合わせる経路を足さない。** 中継（`worker/`）は `PRICE_TOKEN` が合わない要求を 401 で断り、発信元（`ALLOWED_ORIGINS`）とレート制限（`wrangler.jsonc` の `ratelimits`）でも守る。合言葉を不要にしたり、公開サイトから直接 WONDER を読む処理を足したりしない（不特定多数への公開は Wisdom Guild の規約で管理者の事前承諾が要る）。

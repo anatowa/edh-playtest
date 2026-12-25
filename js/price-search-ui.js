@@ -8,6 +8,7 @@
 
 const PRICE_LS = {
     cards: 'edh_price_cards',
+    autoCards: 'edh_price_cards_auto', // 所持チェックから自動で入れたカードリスト（手で書き換えたかどうかを見分ける）
     options: 'edh_price_options',
     results: 'edh_price_results',
     images: 'edh_price_images_v1',
@@ -1129,16 +1130,43 @@ function updatePriceLineCount() {
     priceEl('priceLineCount').classList.toggle('over', reqs.length > PRICE_MAX_CARDS);
 }
 
-// デッキ構築画面のメインデッキ（統率者を含む）をカードリストに入れる
-function fillPriceCardsFromDeck() {
-    const deckInput = priceEl('deckInput');
-    const text = deckInput ? deckInput.value.trim() : '';
-    if (!text) { showToast('デッキ構築画面にデッキリストがありません', 'warn'); return; }
+// デッキ構築画面のメインデッキ（統率者を含む）をカードリストに入れる。
+// 入れるのは、所持チェックで持っていないカードだけ（priceListFromCurrentDeck。印を付けていないカードは持っていない扱い）
+function setPriceCardsFromDeck(text) {
     priceEl('priceCards').value = text;
     updatePriceLineCount();
     persistPriceInput();
     if (priceState.entries.length) renderPriceMeta();
-    showToast('デッキリストを読み込みました');
+}
+
+function fillPriceCardsFromDeck() {
+    const list = priceListFromCurrentDeck();
+    if (list.missingOnly && !list.text) { showToast('このデッキに、持っていないカードはありません', 'warn'); return; }
+    if (!list.text) { showToast('デッキ構築画面にデッキリストがありません', 'warn'); return; }
+    setPriceCardsFromDeck(list.text);
+    rememberPriceAutoCards(list.missingOnly ? list.text : '');
+    showToast(list.missingOnly ? '持っていないカード ' + list.kinds + '種を読み込みました' : 'デッキリストを読み込みました');
+}
+
+// 自動で入れたカードリストを覚えておく。手で書き換えたリストを、次に自動で上書きしないために使う
+function rememberPriceAutoCards(text) {
+    try { localStorage.setItem(PRICE_LS.autoCards, text); } catch (e) { /* 覚えられなくても、次から自動で入らないだけ */ }
+}
+
+// 価格調査のタブを開いたとき、選んでいるデッキの持っていないカードをカードリストに入れる（入れるだけで、検索はしない）。
+// 入れるのは、カードリストが空か、前に自動で入れたままのときだけ
+function autoFillPriceCardsFromDeck() {
+    const cardsEl = priceEl('priceCards');
+    if (!cardsEl) return;
+    const current = cardsEl.value.trim();
+    let auto = '';
+    try { auto = (localStorage.getItem(PRICE_LS.autoCards) || '').trim(); } catch (e) { auto = ''; }
+    if (current && current !== auto) return;
+    const list = priceListFromCurrentDeck();
+    if (!list.missingOnly || !list.text || list.text === current) return;
+    setPriceCardsFromDeck(list.text);
+    rememberPriceAutoCards(list.text);
+    showToast('持っていないカード ' + list.kinds + '種をカードリストに入れました');
 }
 
 // ---------- 起動 ----------
