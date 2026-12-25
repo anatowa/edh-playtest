@@ -17,10 +17,11 @@ function openDeckTutors() {
 }
 
 function deckTutorThumbHtml(card, count, key) {
+    const data = ' data-cmc="' + (Number(card.cmc) || 0) + '" data-count="' + count + '"';
     const face = getDisplayCardFace(card);
     const label = card.name + (count > 1 ? ' ×' + count : '');
-    if (!face.imageUrl) return '<span class="deck-tutor-chip" title="' + escapeHtml(label) + '">' + escapeHtml(label) + '</span>';
-    return '<span class="deck-tutor-thumb" title="' + escapeHtml(label) + '">' +
+    if (!face.imageUrl) return '<span class="deck-tutor-chip"' + data + ' title="' + escapeHtml(label) + '">' + escapeHtml(label) + '</span>';
+    return '<span class="deck-tutor-thumb"' + data + ' title="' + escapeHtml(label) + '">' +
         '<img src="' + escapeHtml(face.imageUrl) + '" alt="' + escapeHtml(card.name) + '" loading="lazy" data-tutor-key="' + key + '">' +
         (count > 1 ? '<i>×' + count + '</i>' : '') + '</span>';
 }
@@ -57,8 +58,11 @@ function renderDeckTutors(result) {
             return '<div class="deck-tutor-clause">' +
                 '<div class="deck-tutor-cond"><b>' + escapeHtml(cl.label) + '</b>' +
                 (cl.count ? '<span class="deck-tutor-tag">' + escapeHtml(cl.count) + '</span>' : '') +
+                (cl.from ? '<span class="deck-tutor-tag">' + escapeHtml(cl.from) + 'から</span>' : '') +
                 (cl.dest ? '<span class="deck-tutor-tag">→ ' + escapeHtml(cl.dest) + '</span>' : '') +
                 (!cl.any && !cl.unparsed && total > 0 ? '<span class="deck-tutor-num">対象 ' + total + '枚</span>' : '') + '</div>' +
+                (cl.mvVar && total > 0 ? '<label class="deck-tutor-x">X =<input type="number" min="0" max="99" inputmode="numeric" data-op="' + cl.mvVar + '" oninput="filterDeckTutorByX(this)" placeholder="—">' +
+                    '<span>X を入れると、マナ総量 X ' + (cl.mvVar === 'le' ? '以下' : '以上') + 'のカードに絞ります' + (cl.xHint ? '（X は' + escapeHtml(cl.xHint) + '）' : '') + '</span></label>' : '') +
                 cl.notes.map(n => '<div class="deck-tutor-note">※ ' + escapeHtml(n) + '（この条件では絞り込んでいません）</div>').join('') +
                 '<div class="deck-tutor-targets">' + targets + '</div></div>';
         }).join('');
@@ -73,6 +77,22 @@ function renderDeckTutors(result) {
         const card = shown[Number(el.dataset.tutorKey)];
         el.addEventListener('click', () => openModal(getDisplayCardFace(card).imageUrl, card.name));
     });
+}
+
+// X の欄に入れた値で、その条件の対象を絞る（空なら全部出す）
+function filterDeckTutorByX(input) {
+    const clause = input.closest('.deck-tutor-clause');
+    if (!clause) return;
+    const x = input.value === '' ? null : Number(input.value);
+    let shown = 0;
+    clause.querySelectorAll('.deck-tutor-targets [data-cmc]').forEach(el => {
+        const cmc = Number(el.dataset.cmc);
+        const ok = x === null || Number.isNaN(x) || (input.dataset.op === 'le' ? cmc <= x : cmc >= x);
+        el.style.display = ok ? '' : 'none';
+        if (ok) shown += Number(el.dataset.count) || 1;
+    });
+    const num = clause.querySelector('.deck-tutor-num');
+    if (num) num.innerText = '対象 ' + shown + '枚';
 }
 
 function copyDeckTutorList() {

@@ -15,12 +15,25 @@ test('サーチ: 条件と行き先を読む', () => {
     assert.deepEqual(labels('Search your library for a card, put that card into your hand, then shuffle.'), ['カード → 手札']);
     assert.deepEqual(labels('Search your library for a card, then shuffle and put that card on top.'), ['カード → 山札の上']);
     assert.deepEqual(labels('Search your library for an artifact or enchantment card, reveal it, then shuffle and put that card on top.'), ['アーティファクトかエンチャント → 山札の上']);
-    assert.deepEqual(labels('Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle.'), ['平地か島か沼か山 → 戦場']);
+    assert.deepEqual(labels('Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle.'), ['平地か島か沼か山 → 戦場（タップ状態）']);
     assert.deepEqual(labels('you may search your library for an artifact card with mana value 1 or less, reveal that card, put it into your hand'), ['アーティファクト（マナ総量1以下） → 手札']);
     assert.deepEqual(labels('Search your library for a card, put that card into your graveyard, then shuffle.'), ['カード → 墓地']);
     assert.deepEqual(labels('search your library for a noncreature, nonland card, reveal it, put it into your hand'), ['クリーチャーでも土地でもないカード → 手札']);
-    assert.deepEqual(labels("Search your library for a creature or land card and reveal it. Put it onto the battlefield tapped if it's a land card. Otherwise, put it into your hand."), ['クリーチャーか土地 → 戦場か手札']);
-    assert.deepEqual(labels('Search your library for a Forest card and a Plains card, put them onto the battlefield tapped.'), ['森 | 平地 → 戦場']);
+    assert.deepEqual(labels("Search your library for a creature or land card and reveal it. Put it onto the battlefield tapped if it's a land card. Otherwise, put it into your hand."), ['クリーチャーか土地 → 土地は戦場（タップ状態）、それ以外は手札']);
+    assert.deepEqual(labels('Search your library for a Forest card and a Plains card, put them onto the battlefield tapped.'), ['森 | 平地 → 戦場（タップ状態）']);
+});
+
+test('サーチ: 墓地からも探せること、X の決まり方、タップ状態かどうかを読む', () => {
+    const finale = tutorClausesOf(card('X', 'Sorcery', 'Search your library and/or graveyard for a creature card with mana value X or less and put it onto the battlefield. If you searched your library this way, shuffle.'))[0];
+    assert.equal(finale.from, 'ライブラリーか墓地');
+    assert.equal(finale.dest, '戦場');
+    const evolution = tutorClausesOf(card('X', 'Sorcery', "As an additional cost to cast this spell, sacrifice a creature.\nSearch your library for a creature card with mana value X or less, where X is 2 plus the sacrificed creature's mana value. Put that card onto the battlefield, then shuffle. Exile Eldritch Evolution."))[0];
+    assert.equal(evolution.xHint, '生け贄にしたクリーチャーのマナ総量＋2');
+    assert.equal(evolution.specs[0].mvVar, 'le');
+    assert.equal(evolution.dest, '戦場');
+    assert.equal(evolution.from, '');
+    assert.deepEqual(labels('Search your library for a land card, put that card onto the battlefield, then shuffle.'), ['土地 → 戦場']);
+    assert.deepEqual(labels('{2}, {T}, Sacrifice a land: Search your library for a land card, put it onto the battlefield tapped, then shuffle.'), ['土地 → 戦場（タップ状態）']);
 });
 
 test('サーチ: 相手に探させる効果は数えず、全員が探す効果は数える', () => {
@@ -46,8 +59,8 @@ test('サーチ: 読めない条件は原文のまま返し、X などは注記�
     assert.equal(historic.unparsed, true);
     assert.equal(tutorSpecLabel(historic), 'a historic card');
     const zenith = tutorClausesOf(card('X', 'Sorcery', 'Search your library for a green creature card with mana value X or less, put it onto the battlefield'))[0].specs[0];
-    assert.equal(tutorSpecLabel(zenith), '緑のクリーチャー');
-    assert.equal(zenith.notes.length, 1);
+    assert.equal(tutorSpecLabel(zenith), '緑のクリーチャー（マナ総量X以下）');
+    assert.equal(zenith.mvVar, 'le');
     assert.equal(zenith.mv, null);
 });
 
@@ -78,7 +91,8 @@ test('サーチ一覧: サーチごとに、デッキの中の対象を並べる
     assert.equal(by('溢れかえる岸辺').landOnly, true);
     // X の条件では絞り込まないが、色とタイプでは絞る
     assert.deepEqual(by('緑の太陽の頂点').clauses[0].targets.map(x => x.card.name), ['ラノワールのエルフ']);
-    assert.equal(by('緑の太陽の頂点').clauses[0].notes.length, 1);
+    assert.equal(by('緑の太陽の頂点').clauses[0].mvVar, 'le');
+    assert.equal(by('粗石の魔道士').clauses[0].mvVar, '');
     assert.equal(by('統率者').landOnly, true);
     assert.deepEqual(res.unknown, ['なぞのカード']);
     // 土地だけを探すものは後ろに並べる
