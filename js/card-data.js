@@ -1530,3 +1530,204 @@ function buildDeckTokenList(sources, tokensById) {
 function deckTokenListText(list) {
     return (list || []).map(t => tokenLabelOf(t) + '（' + t.typeLine + '）: ' + t.sources.join('、')).join('\n');
 }
+
+// ---- サーチ（ライブラリーから探すカード）と、その対象 ----
+// ルール文（英語）の「search your library for ～ card」を読んで、探せる条件を取り出す。問い合わせはしない
+const TUTOR_TYPE_JA = { creature: 'クリーチャー', artifact: 'アーティファクト', enchantment: 'エンチャント', land: '土地', instant: 'インスタント', sorcery: 'ソーサリー', planeswalker: 'プレインズウォーカー', battle: 'バトル', permanent: 'パーマネント' };
+const TUTOR_SUPER_JA = { basic: '基本', legendary: '伝説の', snow: '氷雪の' };
+const TUTOR_COLOR_WORDS = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+const TUTOR_SUBTYPE_JA = { Plains: '平地', Island: '島', Swamp: '沼', Mountain: '山', Forest: '森', Equipment: '装備品', Aura: 'オーラ', Vehicle: '機体', Gate: '門', Desert: '砂漠', Saga: '英雄譚', Curse: '呪い', Cave: '洞窟', Arcane: '秘儀', Trap: '罠' };
+const TUTOR_BASIC_LAND_TYPES = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
+const TUTOR_COUNT_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
+const TUTOR_DESTINATIONS = [[/onto the battlefield/, '戦場'], [/into your hand/, '手札'], [/on top/, '山札の上'], [/into your graveyard/, '墓地'], [/\bexile\b/, '追放']];
+
+// 「a basic land card」のような1つの条件を読む。読めない語があれば unparsed（対象は出さず、原文を見せる）
+function parseTutorSpec(desc, selfCard) {
+    const spec = { raw: desc.trim(), count: '', supers: [], colors: [], colorless: false, multicolored: false, nots: [], alts: [], mv: null, named: '', notes: [], unparsed: false };
+    let rest = spec.raw;
+    const qty = /^(up to (\w+)|any number of|an?|one|two|three|four|five|x)\s+/i.exec(rest);
+    if (qty) {
+        const upTo = qty[2] ? qty[2].toLowerCase() : '';
+        const n = TUTOR_COUNT_WORDS[(upTo || qty[1]).toLowerCase()];
+        if (/^any number/i.test(qty[1])) spec.count = '好きな枚数';
+        else if (upTo) spec.count = '最大' + (n || upTo.toUpperCase()) + '枚';
+        else if (n > 1) spec.count = n + '枚';
+        else if (/^x$/i.test(qty[1])) spec.count = 'X枚';
+        rest = rest.slice(qty[0].length);
+    }
+    const m = /^(.*?)\bcards?\b(.*)$/.exec(rest);
+    if (!m) { spec.unparsed = true; return spec; }
+
+    let cur = [];
+    const closeAlt = () => { if (cur.length > 0) spec.alts.push(cur); cur = []; };
+    m[1].replace(/,/g, ' or ').split(/\s+/).filter(Boolean).forEach(word => {
+        const w = word.toLowerCase();
+        const non = /^non-?(.+)$/.exec(w);
+        if (w === 'or' || w === 'and/or') closeAlt();
+        else if (TUTOR_TYPE_JA[w]) cur.push(w);
+        else if (TUTOR_SUPER_JA[w]) spec.supers.push(w);
+        else if (TUTOR_COLOR_WORDS[w]) spec.colors.push(TUTOR_COLOR_WORDS[w]);
+        else if (w === 'colorless') spec.colorless = true;
+        else if (w === 'multicolored') spec.multicolored = true;
+        else if (non && (TUTOR_TYPE_JA[non[1]] || TUTOR_SUPER_JA[non[1]])) spec.nots.push(non[1]);
+        else if (non && /^non-?[A-Z]/.test(word)) spec.nots.push(word.replace(/^non-?/, ''));
+        else if (/^[A-Z][A-Za-z'-]*$/.test(word)) cur.push(word);
+        else spec.unparsed = true;
+    });
+    closeAlt();
+
+    let tail = m[2].trim().replace(/^and\/or\s*$/, '');
+    const mv = /^with mana value (\d+|x) or (less|greater)\b/i.exec(tail);
+    const mvEq = /^with mana value (\d+)\b/i.exec(tail);
+    const mvCost = /^with mana cost \{0\} or \{1\}/i.exec(tail);
+    const mvSame = /^with the same mana value as (?:this card|this spell)/i.exec(tail);
+    const named = /^named (.+)$/i.exec(tail);
+    if (mv && /^x$/i.test(mv[1])) spec.notes.push('マナ総量 X ' + (mv[2] === 'less' ? '以下' : '以上') + '（X は場合による）');
+    else if (mv) spec.mv = { op: mv[2] === 'less' ? 'le' : 'ge', n: Number(mv[1]) };
+    else if (mvEq) spec.mv = { op: 'eq', n: Number(mvEq[1]) };
+    else if (mvCost) spec.mv = { op: 'le', n: 1 };
+    else if (mvSame && selfCard) spec.mv = { op: 'eq', n: selfCard.cmc };
+    else if (named) spec.named = named[1].trim();
+    else if (tail && !/^(with different names|from among)/i.test(tail)) spec.notes.push('ほかの条件: ' + tail);
+    return spec;
+}
+
+function tutorSpecIsAny(spec) {
+    return !spec.unparsed && spec.alts.length === 0 && spec.supers.length === 0 && spec.colors.length === 0 && !spec.colorless && !spec.multicolored &&
+        spec.nots.length === 0 && !spec.mv && !spec.named && spec.notes.length === 0;
+}
+
+// 条件の日本語の呼び名（例: 「基本土地」「アーティファクトかエンチャント」「クリーチャー（マナ総量3以下）」）
+function tutorSpecLabel(spec) {
+    if (spec.unparsed) return spec.raw;
+    if (spec.named) return '「' + spec.named + '」という名前のカード';
+    const wordJa = (w) => TUTOR_TYPE_JA[w] || TUTOR_SUBTYPE_JA[w] || (Object.prototype.hasOwnProperty.call(TOKEN_TYPE_JA, w) ? TOKEN_TYPE_JA[w] : w);
+    const onlyLand = spec.alts.length === 1 && spec.alts[0].length === 1 && spec.alts[0][0] === 'land';
+    const nots = spec.nots.map(w => TUTOR_SUPER_JA[w] ? TUTOR_SUPER_JA[w].replace(/の$/, '') : wordJa(w));
+    let label = nots.length > 1 ? nots.join('でも') + 'でもない' : nots.length === 1 ? nots[0] + 'でない' : '';
+    if (spec.colors.length > 0) label += spec.colors.map(c => TOKEN_COLOR_JA[c]).join('か') + 'の';
+    if (spec.colorless) label += '無色の';
+    if (spec.multicolored) label += '多色の';
+    label += spec.supers.map(w => (w === 'basic' && !onlyLand) ? '基本の' : TUTOR_SUPER_JA[w]).join('');
+    label += spec.alts.length > 0 ? spec.alts.map(alt => alt.map(wordJa).join('・')).join('か') : 'カード';
+    if (spec.mv) label += '（マナ総量' + spec.mv.n + (spec.mv.op === 'le' ? '以下' : spec.mv.op === 'ge' ? '以上' : '') + '）';
+    return label;
+}
+
+// 土地しか探せない条件か（フェッチランドなどを分けて並べるため）
+function tutorSpecIsLandOnly(spec) {
+    if (spec.unparsed || spec.named) return false;
+    if (spec.supers.includes('basic')) return true;
+    return spec.alts.length > 0 && spec.alts.every(alt => alt.some(w => w === 'land' || TUTOR_BASIC_LAND_TYPES.includes(w)));
+}
+
+// ライブラリーにあるカードとして条件に合うか。両面カードは第1面で判定する
+function tutorSpecMatches(spec, card) {
+    if (spec.unparsed || !card) return false;
+    if (spec.named) return String(card.name).toLowerCase() === spec.named.toLowerCase();
+    const words = String(card.typeLine || '').split(' // ')[0].toLowerCase().split(/[^a-z'-]+/).filter(Boolean);
+    const has = (w) => w === 'permanent' ? !(words.includes('instant') || words.includes('sorcery')) : words.includes(String(w).toLowerCase());
+    if (spec.alts.length > 0 && !spec.alts.some(alt => alt.every(has))) return false;
+    if (!spec.supers.every(has)) return false;
+    if (spec.nots.some(has)) return false;
+    const colors = cardCostColors(card.manaCost);
+    if (spec.colors.length > 0 && !spec.colors.some(c => colors.includes(c))) return false;
+    if (spec.colorless && colors.length > 0) return false;
+    if (spec.multicolored && colors.length < 2) return false;
+    if (spec.mv) {
+        // 土地にはマナ総量の条件が付かないのが普通だが、付いていれば 0 として比べる
+        const cmc = card.cmc || 0;
+        if (spec.mv.op === 'le' && cmc > spec.mv.n) return false;
+        if (spec.mv.op === 'ge' && cmc < spec.mv.n) return false;
+        if (spec.mv.op === 'eq' && cmc !== spec.mv.n) return false;
+    }
+    return true;
+}
+
+// カード1枚の「探す」効果。自分のライブラリーを探すものだけ（相手に探させる除去などは数えない）。
+// 戻り値: [{ specs: [条件…]（どれかに合えば探せる）, dest: 行き先 }]
+function tutorClausesOf(card) {
+    const text = String((card && card.oracleText) || '');
+    const clauses = [];
+    const seen = [];
+    const add = (desc, after) => {
+        const cut = /,? (?:and |then )?(?:reveal|put|exile|shuffle|cast)s?\b|, then\b|, where\b/i.exec(desc);
+        const head = (cut ? desc.slice(0, cut.index) : desc).trim();
+        const follow = ((cut ? desc.slice(cut.index) : '') + ' ' + (after || '')).toLowerCase();
+        if (!head || seen.includes(head.toLowerCase())) return;
+        seen.push(head.toLowerCase());
+        const specs = head.split(/(?:,? and\/or|,? and|,? or|,) (?=(?:an?|up to \w+|one|two|three) )/i).map(d => parseTutorSpec(d, card));
+        let dest = '';
+        let at = Infinity;
+        TUTOR_DESTINATIONS.forEach(([re, label]) => {
+            const hit = re.exec(follow);
+            if (hit && hit.index < at) { at = hit.index; dest = label; }
+        });
+        // 「土地なら戦場、そうでなければ手札」のように行き先が分かれるものは、両方を並べる
+        if (/\botherwise\b/.test(follow)) {
+            dest = TUTOR_DESTINATIONS.map(([re, label]) => ({ at: follow.search(re), label: label })).filter(d => d.at >= 0).sort((x, y) => x.at - y.at).map(d => d.label).join('か');
+        }
+        clauses.push({ specs: specs, dest: dest });
+    };
+    const re = /(?:search(?:es)? your library|each player searches their library)(?:[^.]{0,40}?)? for ([^.]+)(?=\.?([^.]*\.?[^.]*))/gi;
+    let m;
+    while ((m = re.exec(text)) !== null) add(m[1], m[2]);
+    // 注釈文の無い「～サイクリング」
+    if (clauses.length === 0) {
+        const cyc = /\b(Basic land|[A-Z][a-z]+)cycling\b/.exec(text);
+        if (cyc) add('a ' + (cyc[1] === 'Basic land' ? 'basic land' : cyc[1]) + ' card', 'into your hand');
+    }
+    return clauses;
+}
+
+// デッキのサーチカードと、それぞれがデッキの中から探せるカード。
+// 統率者は探す側には入れるが、探される側には入れない（ライブラリーに無いため）。
+// 戻り値: { tutors: [{ card, landOnly, clauses: [{ label, count, dest, any, unparsed, named, notes, targets: [{ card, count }] }] }], unknown: [未取得のカード名] }
+function buildDeckTutorList(commander, deck) {
+    const cards = (deck || []).filter(c => c && !c.isToken);
+    const known = cards.filter(c => hasCardData(c));
+    const unknown = [];
+    cards.forEach(c => { if (!hasCardData(c) && !c.isLand && !BASIC_LAND_NAMES.includes(c.name) && !unknown.includes(c.name)) unknown.push(c.name); });
+    const tutors = [];
+    const seen = [];
+    [commander].concat(cards).forEach(c => {
+        if (!c || !c.name || seen.includes(c.name) || !hasCardData(c)) return;
+        seen.push(c.name);
+        const clauses = tutorClausesOf(c).map(cl => {
+            const any = cl.specs.some(tutorSpecIsAny);
+            const byName = new Map();
+            if (!any) {
+                known.forEach(t => {
+                    if (t.uid === c.uid || !cl.specs.some(s => tutorSpecMatches(s, t))) return;
+                    if (!byName.has(t.name)) byName.set(t.name, { card: t, count: 0 });
+                    byName.get(t.name).count++;
+                });
+            }
+            const notes = [];
+            cl.specs.forEach(s => s.notes.forEach(n => { if (!notes.includes(n)) notes.push(n); }));
+            return {
+                label: cl.specs.map(tutorSpecLabel).join('、または '),
+                count: (cl.specs.find(s => s.count) || { count: '' }).count,
+                dest: cl.dest,
+                any: any,
+                unparsed: cl.specs.every(s => s.unparsed),
+                // 名前で探す効果。カード名が日本語のデッキでは照らし合わせられない
+                named: cl.specs.some(s => s.named),
+                landOnly: cl.specs.every(tutorSpecIsLandOnly),
+                notes: notes,
+                targets: [...byName.values()].sort((a, b) => (a.card.cmc - b.card.cmc) || a.card.name.localeCompare(b.card.name, 'ja'))
+            };
+        });
+        if (clauses.length > 0) tutors.push({ card: c, landOnly: clauses.every(cl => cl.landOnly), clauses: clauses });
+    });
+    tutors.sort((a, b) => (a.landOnly - b.landOnly) || (a.card.isLand - b.card.isLand) || (a.card.cmc - b.card.cmc));
+    return { tutors: tutors, unknown: unknown };
+}
+
+// コピー用の文面
+function deckTutorListText(result) {
+    return ((result && result.tutors) || []).map(t => t.card.name + '\n' + t.clauses.map(cl =>
+        '  ' + cl.label + (cl.count ? '（' + cl.count + '）' : '') + (cl.dest ? ' → ' + cl.dest : '') + ': ' +
+        (cl.any ? 'デッキのどのカードでも' : cl.unparsed ? '（条件を読めませんでした）' : cl.targets.length === 0 ? (cl.named ? '（名前で探す効果）' : '対象なし') : cl.targets.map(x => x.card.name + (x.count > 1 ? ' ×' + x.count : '')).join('、'))
+    ).join('\n')).join('\n');
+}
