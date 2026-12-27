@@ -503,6 +503,16 @@ textarea {
     min-width: 0;
 }
 
+/* ---------------- 左のメニューの開閉 ---------------- */
+.side-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sidebar-toggle-btn { padding: 2px 8px; font-family: inherit; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; color: var(--text-dim); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }
+.sidebar-toggle-btn:hover { color: var(--text-strong); border-color: var(--border-strong); }
+/* 閉じている間は、メニューの代わりに細い帯を出す。デッキの切り替えだけはここでもできる */
+.sidebar-closed-bar { display: none; align-items: center; gap: 8px; flex: none; }
+.sidebar-closed-bar select { flex: 0 1 260px; min-width: 0; }
+body.sidebar-collapsed .builder-sidebar { display: none; }
+body.sidebar-collapsed:not(.shared-view) .sidebar-closed-bar { display: flex; }
+
 /* ---------------- 共有 URL で開いたときの表示 ---------------- */
 body.shared-view .builder-sidebar { display: none; }
 .shared-deck-bar {
@@ -599,7 +609,8 @@ body.shared-view .builder-sidebar { display: none; }
 }
 
 .commander-row { display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap; }
-.commander-row #commanderPreviewGrid { flex-shrink: 0; align-self: flex-start; }
+/* 統率者はデッキの主役なので、ほかのカードより大きく出す。分析の「概要」タブの高さとほぼそろう大きさ */
+.commander-row #commanderPreviewGrid { --card-w: 180px; --card-h: calc(var(--card-w) * 1.391); flex-shrink: 0; align-self: flex-start; }
 .commander-row #commanderPreviewGrid .card-wrapper { border-color: rgba(226, 184, 77, 0.55); box-shadow: 0 0 0 1px rgba(226, 184, 77, 0.15); }
 /* 分析パネルの格子。左の列は枠の枚数と引ける確率、右の列はマナ（色・カーブ）。段ごとに左右の高さがそろう。
    ターン別の出せるマナは2列ぶんの幅を使う。幅が足りないときは1列にする */
@@ -1656,6 +1667,10 @@ body.is-dragging .card-overlay { opacity: 0 !important; }
 }
 #hoverPreview.show { opacity: 1; transform: scale(1); }
 #hoverPreview img { width: 100%; height: 100%; display: block; }
+/* 拡大プレビューの横に並べる絵（両面カードの裏面、出すトークン） */
+#hoverPreviewExtras { position: fixed; z-index: 900; display: flex; flex-direction: column; gap: 8px; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
+#hoverPreviewExtras.show { opacity: 1; }
+#hoverPreviewExtras img { display: block; width: 100%; border-radius: var(--r-md); box-shadow: var(--shadow); }
 
 /* ---------------- モーダル ---------------- */
 .modal-overlay {
@@ -2319,7 +2334,7 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .owned-bar-count b { font-size: var(--fs-lg); color: var(--success); }
 .owned-bar-missing { margin-left: 10px; padding: 2px 9px; font-size: var(--fs-sm); font-weight: 700; color: var(--warn); border: 1px solid var(--warn); border-radius: 999px; }
 .owned-bar-missing.done { color: var(--success); border-color: var(--success); }
-/* 画像表示: 印のボタンをカードの絵いっぱいにかぶせて、どこを押しても切り替わるようにする */
+/* カードの絵: 印のボタンを絵いっぱいにかぶせて、どこを押しても切り替わるようにする */
 .card-frame .owned-mark { position: absolute; inset: 0; z-index: 4; display: flex; align-items: flex-start; justify-content: center; padding: 6px 4px 0; font-family: inherit; background: transparent; border: 2px solid transparent; border-radius: 4.75% / 3.5%; cursor: pointer; }
 .card-frame .owned-mark:hover { border-color: var(--border-strong); }
 .card-frame .owned-mark.owned { border-color: var(--success); }
@@ -2328,7 +2343,7 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 /* 持っていないカードは絵を沈めて、ひと目で分かるようにする */
 .card-wrapper.owned-check:not(.is-owned) .card-visual { filter: grayscale(0.85) brightness(0.55); }
 .card-wrapper.owned-check .card-overlay { display: none; }
-/* リスト表示: 行の先頭に印を置く */
+/* 右のリスト: 行の先頭に印を置く */
 .deck-row .owned-mark { flex: none; padding: 0; font-family: inherit; background: transparent; border: none; cursor: pointer; }
 /* 行は幅が狭いので、文字は出さずにチェックの箱だけにする（文字は読み上げ用に残す） */
 .deck-row .owned-mark-label { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; font-size: 0; border-radius: var(--r-xs); }
@@ -2342,7 +2357,7 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .owned-flag.missing { padding: 2px 7px; color: var(--warn); background: rgba(10, 10, 10, 0.88); border: 1px solid var(--warn); }
 /* 決まりごとの警告の札が上に出ているときは、その下に置く */
 .card-wrapper.rule-issue .owned-flag { top: 28px; }
-/* リスト表示: 行の先頭に、同じ幅で置く（名前の頭がそろうように） */
+/* 右のリスト: 行の先頭に、同じ幅で置く（名前の頭がそろうように） */
 .deck-row .owned-flag { position: static; flex: none; width: 16px; height: 16px; padding: 0; font-size: var(--fs-2xs); box-shadow: none; }
 .deck-row .owned-flag.missing { font-size: 0; border-radius: var(--r-xs); border-color: var(--warn); background: transparent; }
 
@@ -2352,13 +2367,49 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 .view-mode-btn + .view-mode-btn { border-left: 1px solid var(--border); }
 .view-mode-btn:hover { color: var(--text-strong); }
 .view-mode-btn.active { background: var(--text); color: var(--on-inverse); }
-/* リスト表示: まとまり（マナ総量やタイプ）ごとの列に、名前とマナ・コストの行を並べる */
-.deck-list-view { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; align-items: start; }
-.deck-list-group { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+/* 右のリスト: まとまり（マナ総量やタイプ）ごとの見出しの下に、名前とマナ・コストの行を並べる */
 .deck-list-head { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; font-size: var(--fs-md); font-weight: 700; color: var(--text-strong); background: var(--surface-2); border-bottom: 1px solid var(--border); }
 .deck-list-head b { color: var(--accent-strong, #8fb0ff); font-variant-numeric: tabular-nums; }
+/* メインデッキの一覧: 左にカード（画像か列）、右に細いリスト。リストは画面に留めて、中だけをスクロールさせる */
+.deck-split-view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); gap: 14px; align-items: start; }
+.deck-split-list { position: sticky; top: 0; max-height: var(--split-list-h, 70vh); overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+/* 見出しは、スクロールしてきた行の印（z-index 2）より上に置く */
+.deck-split-list .deck-list-head { position: sticky; top: 0; z-index: 3; }
+.deck-split-list .deck-list-head:not(:first-child) { border-top: 1px solid var(--border); }
+/* 狭い画面では横に並べず、リストを上に置く */
+@media (max-width: 900px) {
+    .deck-split-view { grid-template-columns: minmax(0, 1fr); }
+    .deck-split-list { position: static; order: -1; max-height: 40vh; }
+}
+/* 「重ねる」: まとまりごとの列に、カードを名前の帯だけ見えるように重ねる。
+   重ねる量は列の幅に対する割合で決める（カードの高さ = 幅 × 1.391、見せる帯はその約 15%） */
+.deck-stack-view { --stack-shift: 118%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, calc(50% - 4px)), 1fr)); gap: 14px 8px; align-items: start; }
+/* カーソルを置いたカードは、下のカードをずらして全体を見せる。そのぶんの高さを先に空けておき、列の高さが変わらないようにする */
+.deck-stack-col { min-width: 0; padding-bottom: var(--stack-shift); transition: padding-bottom 0.12s linear; }
+.deck-stack-col:has(.card-wrapper:hover + .card-wrapper) { padding-bottom: 0; }
+.deck-stack-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; padding: 4px 8px; font-size: var(--fs-sm); font-weight: 700; color: var(--text-strong); white-space: nowrap; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.deck-stack-head b { color: var(--accent-strong, #8fb0ff); font-variant-numeric: tabular-nums; }
+/* isolation: 印や操作ボタンの重なり順を、カード 1 枚の中に閉じ込める（下に重なるカードの上に出ないように） */
+.deck-stack-col .card-wrapper { width: 100%; padding: 0; background: transparent; border: none; border-radius: 4.75% / 3.5%; isolation: isolate; transition: margin-top 0.12s linear; }
+.deck-stack-col .card-wrapper + .card-wrapper { margin-top: calc(var(--stack-shift) * -1); }
+.deck-stack-col .card-wrapper:hover + .card-wrapper { margin-top: 0; }
+.deck-stack-col .card-frame { width: 100%; }
+.deck-stack-col .card-visual { width: 100%; height: auto; aspect-ratio: 1 / 1.391; }
+/* 名前はカードの帯で読めるので、下の名前とタグの行は出さない（タグはカーソルを置いたときのボタンから編集する） */
+.deck-stack-col .card-tags-row, .deck-stack-col .card-name { display: none; }
+/* 印は名前の帯にかぶらないよう、帯のすぐ下に置く（重なっている間は下のカードに隠れる） */
+.deck-stack-col .owned-flag, .deck-stack-col .rule-issue-chip { top: 17%; }
+.deck-stack-col .card-wrapper.rule-issue .owned-flag { top: calc(17% + 24px); }
+/* 所持チェック中の「持ってる／持ってない」の札も、帯の下に置く。重なっている間は、緑の枠と絵の暗さで見分ける */
+.deck-stack-col .card-frame .owned-mark { padding-top: 24%; }
+/* 重なっている間も分かるよう、持っていないカードは帯の左端に色を付ける */
+.deck-stack-col .card-frame:has(> .owned-flag.missing)::before { content: ""; position: absolute; left: 0; top: 3%; z-index: 2; width: 4px; height: 11%; background: var(--warn); border-radius: 0 var(--r-xs) var(--r-xs) 0; pointer-events: none; }
+/* 同じ名前のカードをまとめた枚数の札 */
+.deck-stack-count { position: absolute; right: 4px; top: 2px; z-index: 2; padding: 0 6px; font-size: var(--fs-xs); font-weight: 800; line-height: 1.5; color: var(--text-strong); background: rgba(10, 10, 10, 0.88); border: 1px solid var(--border-strong); border-radius: 999px; pointer-events: none; }
 .deck-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; font-size: var(--fs-base); cursor: pointer; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
 .deck-row:last-child { border-bottom: none; }
+/* 同じ名前のカードをまとめた行の枚数 */
+.deck-row-count { flex: none; font-size: var(--fs-sm); font-weight: 800; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 .deck-row:hover { background: var(--accent-soft); }
 .deck-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .deck-row-cost { flex: none; display: inline-flex; gap: 2px; font-size: var(--fs-md); }

@@ -376,8 +376,9 @@ function undoDeckEdit() {
 
 // デッキ構築画面に今表示されているカードを、表示順のままビューア用の一覧にする
 function collectBuilderViewerItems() {
+    // 右のリストは、左のカードと同じなので数えない
     return [...document.querySelectorAll('#previewScrollArea .card-wrapper, #previewScrollArea .deck-row')]
-        .filter(el => el.dataset.viewerImg)
+        .filter(el => el.dataset.viewerImg && !el.closest('.deck-split-list'))
         .map(el => ({ el: el, name: el.dataset.viewerName, imageUrl: el.dataset.viewerImg, backName: el.dataset.viewerBackName || '', backImageUrl: el.dataset.viewerBackImg || '' }));
 }
 
@@ -531,17 +532,19 @@ function toggleRuleIssueFilter() {
 }
 
 function setDeckViewMode(mode) {
-    currentViewMode = mode === 'list' ? 'list' : 'grid';
+    currentViewMode = mode === 'stacksplit' ? 'stacksplit' : 'split';
     renderBuilderPreview();
 }
 
-// リスト表示の1行。クリックで拡大、カーソルを置くとカード画像を出す
-function createDeckRowElement(safeCard, issueText) {
+// 右のリストの1行。クリックで拡大、カーソルを置くとカード画像を出す
+// count: 同じ名前のカードをまとめた枚数（2 枚以上のときだけ「×枚数」を出す）
+function createDeckRowElement(safeCard, issueText, count) {
     const row = document.createElement('div');
     row.className = 'deck-row' + (issueText ? ' rule-issue' : '');
     const costHtml = manaCostSymbols(safeCard.manaCost).map(sym => '<i class="ms ms-' + sym + ' ms-cost"></i>').join('');
     row.innerHTML = (ownedCheckMode ? ownedMarkHtml(safeCard.name) : ownedFlagHtml(safeCard.name)) + '<span class="deck-row-name" title="' + escapeHtml(safeCard.name + (issueText ? '（' + issueText + '）' : '')) + '">' +
         (issueText ? '⚠ ' : '') + escapeHtml(safeCard.name) + '</span>' +
+        (count > 1 ? '<span class="deck-row-count">×' + count + '</span>' : '') +
         '<span class="deck-row-cost">' + costHtml + '</span>' +
         '<button class="deck-row-tag" title="枠・マナソースのタグを編集">🏷️</button>' +
         (sharedDeckViewActive ? '' : '<button class="deck-row-tag deck-row-move" title="候補カード枠へ移す">⬇</button>' +
@@ -570,11 +573,39 @@ function createDeckRowElement(safeCard, issueText) {
         // 所持チェック中は、行のどこを押しても印を切り替える
         if (ownedCheckMode) { toggleCardOwned(safeCard.name); return; }
         const items = collectBuilderViewerItems();
-        const idx = items.findIndex(it => it.el === row);
+        // 右のリストの行は一覧に入っていないので、左の同じ名前のカードから始める
+        let idx = items.findIndex(it => it.el === row);
+        if (idx < 0) idx = items.findIndex(it => it.name === safeCard.name && it.el.closest('#mainPreviewGrid'));
         if (idx >= 0) openCardViewer(items, idx);
         else openTagModal(safeCard.uid);
     });
     return row;
+}
+
+// 「重ねる」: カードにカーソルを置いたままにすると、横に大きく出す。両面カードの裏面と、出すトークンも並べる。
+// トークンは「トークン一覧」を開いて取得済みのときだけ並べる（カーソルを置くたびに Scryfall へ問い合わせないため）
+const STACK_HOVER_DELAY_MS = 350;
+const STACK_HOVER_EXTRA_MAX = 3;
+function attachStackHoverPreview(el, card) {
+    const safeCard = createSafeCardObject(card);
+    if (!safeCard.imageUrl) return;
+    let timer = null;
+    el.addEventListener('mouseenter', () => {
+        // タッチ操作では、押したときに拡大表示が開くので出さない
+        if (!window.matchMedia('(hover: hover)').matches) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            if (!el.isConnected || !el.matches(':hover')) return;
+            const extras = [];
+            if (safeCard.backFace && safeCard.backFace.imageUrl) extras.push(safeCard.backFace.imageUrl);
+            tokensForCard(getDeckTokenList(), safeCard.name).forEach(t => extras.push(t.imageUrl));
+            showHoverPreviewFor(el, safeCard.imageUrl, { large: true, extras: extras.slice(0, STACK_HOVER_EXTRA_MAX) });
+        }, STACK_HOVER_DELAY_MS);
+    });
+    el.addEventListener('mouseleave', () => {
+        clearTimeout(timer);
+        hideHoverPreview();
+    });
 }
 
 function setDeckSortMode(mode) {
@@ -881,18 +912,46 @@ function renderBuilderPreview() {
     const mainGrid = mainSection.querySelector('#mainPreviewGrid');
     if (displayMainCards.length === 0) {
         mainGrid.innerHTML = '<span class="status-text">該当するカードはありません。</span>';
-    } else if (currentViewMode === 'list') {
-        // リスト表示: 名前とマナ・コストだけの行を、まとまりごとの列に並べる
-        mainGrid.className = 'deck-list-view';
-        groupDeckCards(displayMainCards, currentSortMode).forEach(group => {
-            const col = document.createElement('div');
-            col.className = 'deck-list-group';
-            col.innerHTML = '<div class="deck-list-head"><span>' + escapeHtml(group.label) + '</span><b>' + group.cards.length + '</b></div>';
-            group.cards.forEach(card => col.appendChild(createDeckRowElement(card, issueTextOf(card))));
-            mainGrid.appendChild(col);
-        });
     } else {
-        displayMainCards.forEach(card => mainGrid.appendChild(createCardWrapperElement(card, false, issueTextOf(card))));
+        // どちらの表示も、左にカード、右に名前とマナ・コストだけのリストを並べる。
+        // カードを見ながら、デッキ全体の中身と枚数をリストで追えるようにするため
+        mainGrid.className = 'deck-split-view';
+        const cardArea = document.createElement('div');
+        if (currentViewMode === 'stacksplit') {
+            // 「重ねる」: まとまりごとの列に、カードを名前の帯だけ見えるように重ねる。デッキ全体を一画面で見渡すため。
+            // 並び順が「タイプ順」のときだけタイプごと、それ以外はマナ総量ごとの列にする
+            cardArea.className = 'deck-stack-view';
+            groupDeckCards(displayMainCards, currentSortMode === 'type' ? 'type' : 'cmc').forEach(group => {
+                const col = document.createElement('div');
+                col.className = 'deck-stack-col';
+                col.innerHTML = '<div class="deck-stack-head"><span>' + escapeHtml(group.label) + '</span><b>' + group.cards.length + '</b></div>';
+                // 列の中は、色マナ・シンボルの少ない順（色拘束の軽いカードが上）
+                stackSameNameCards(sortByColoredSymbols(group.cards)).forEach(entry => {
+                    const el = createCountedCardElement(entry, issueTextOf(entry.card));
+                    attachStackHoverPreview(el, entry.card);
+                    col.appendChild(el);
+                });
+                cardArea.appendChild(col);
+            });
+        } else {
+            // 「並べる」: カード画像を並べる
+            cardArea.className = 'preview-grid';
+            stackSameNameCards(displayMainCards).forEach(entry => cardArea.appendChild(createCountedCardElement(entry, issueTextOf(entry.card))));
+        }
+        // 同じ名前のカード（基本土地など）は、カードもリストも 1 つにまとめて枚数を出す
+        const listArea = document.createElement('div');
+        listArea.className = 'deck-split-list';
+        groupDeckCards(displayMainCards, currentSortMode).forEach(group => {
+            const head = document.createElement('div');
+            head.className = 'deck-list-head';
+            head.innerHTML = '<span>' + escapeHtml(group.label) + '</span><b>' + group.cards.length + '</b>';
+            listArea.appendChild(head);
+            // まとまりの中は、マナ・コストの順（マナ総量 → 色）。並び順で「名前順」を選んだときだけ名前順のまま
+            const ordered = currentSortMode === 'name' ? group.cards : sortByManaCost(group.cards);
+            stackSameNameCards(ordered).forEach(entry => listArea.appendChild(createDeckRowElement(entry.card, issueTextOf(entry.card), entry.count)));
+        });
+        mainGrid.appendChild(cardArea);
+        mainGrid.appendChild(listArea);
     }
 
     if (candidateDeck.length > 0) {
@@ -911,6 +970,18 @@ function renderBuilderPreview() {
     scrollArea.scrollTop = prevScrollTop;
     // カードを並べ終えてから枚数を数える
     updateViewerOpenButton();
+}
+
+// 同じ名前のカードをまとめた 1 枚（メインデッキ用）。2 枚以上なら「×枚数」の札を付ける
+function createCountedCardElement(entry, issueText) {
+    const el = createCardWrapperElement(entry.card, false, issueText);
+    if (entry.count > 1) {
+        const badge = document.createElement('span');
+        badge.className = 'deck-stack-count';
+        badge.innerText = '×' + entry.count;
+        el.querySelector('.card-frame').appendChild(badge);
+    }
+    return el;
 }
 
 function createCardWrapperElement(card, isCandidate = false, issueText = '') {

@@ -90,7 +90,42 @@ function updateDeckSelectorOptions(selectId = currentDeckId) {
         if (id === selectId) opt.selected = true;
         selector.appendChild(opt);
     }
+    syncClosedDeckSelector();
     updateDeckCompareButton();
+}
+
+// 左のメニューを閉じている間に出す、もう1つのデッキの選択欄。中身と選択を、メニューの選択欄にそろえる
+function syncClosedDeckSelector() {
+    const selector = document.getElementById('deckSelector');
+    const closed = document.getElementById('deckSelectorClosed');
+    if (!selector || !closed) return;
+    closed.innerHTML = selector.innerHTML;
+    closed.value = selector.value;
+}
+
+// 閉じている間の選択欄で選んだデッキに切り替える（切り替えの処理は、メニューの選択欄と同じものを使う）
+function switchDeckFromClosedBar(id) {
+    const selector = document.getElementById('deckSelector');
+    if (!selector || !decksData[id] || id === currentDeckId) return;
+    selector.value = id;
+    switchSelectedDeck();
+}
+
+// 左のメニュー（カード検索・デッキリスト）の開閉。カードの一覧を広く使うため。開閉はブラウザに覚えておく
+const SIDEBAR_COLLAPSED_KEY = 'edh_sidebar_collapsed';
+function loadSidebarCollapsed() {
+    try { return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'; } catch (e) { return false; }
+}
+
+function applySidebarCollapsed(collapsed) {
+    document.body.classList.toggle('sidebar-collapsed', !!collapsed);
+    if (collapsed) syncClosedDeckSelector();
+}
+
+function toggleBuilderSidebar() {
+    const collapsed = !document.body.classList.contains('sidebar-collapsed');
+    applySidebarCollapsed(collapsed);
+    try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (e) { /* 保存できなくても開閉はできる */ }
 }
 
 function loadCurrentDeckIntoTextarea() {
@@ -121,6 +156,7 @@ function switchSelectedDeck() {
     loadDeckData({ silent: true });
     // 価格調査のカードリストも、選んだデッキの持っていないカードに入れ替える
     fillPriceCardsForSelectedDeck();
+    syncClosedDeckSelector();
     showToast("「" + decksData[currentDeckId].name + "」に切り替えました");
 }
 

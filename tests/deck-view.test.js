@@ -277,3 +277,47 @@ test('決まりごとの表示: カードごとの呼び名と、種類ごとの
     assert.equal(summarizeRuleIssues(issues, '種').join(' ／ '), '禁止カード 1種 ／ 固有色外 2種 ／ 同名が複数 1種');
     assert.equal(summarizeRuleIssues(issues).join(','), '禁止カード 1,固有色外 2,同名が複数 1');
 });
+
+test('列表示用に、同じ名前のカードを 1 つにまとめて枚数を数える', () => {
+    const { stackSameNameCards } = app('stackSameNameCards');
+    const cards = [{ name: '森' }, { name: 'Sol Ring' }, { name: '森' }, { name: 'sol ring' }, { name: '島' }, { name: '森' }];
+    const out = stackSameNameCards(cards).map(e => e.card.name + ':' + e.count).join(',');
+    assert.equal(out, '森:3,Sol Ring:2,島:1');
+    assert.equal(stackSameNameCards(null).length, 0);
+});
+
+test('列表示の列の中は、色マナ・シンボルの少ない順に並べる（同じ数なら元の順）', () => {
+    const { countColoredManaSymbols, sortByColoredSymbols } = app('countColoredManaSymbols', 'sortByColoredSymbols');
+    assert.equal(countColoredManaSymbols('{1}{U}{R}'), 2);
+    assert.equal(countColoredManaSymbols('{X}{2}{C}'), 0);
+    assert.equal(countColoredManaSymbols('{U/R}{2/U}{U/P}'), 3);
+    assert.equal(countColoredManaSymbols(''), 0);
+    const cards = [card('a', 'Instant', 3, '{U}{U}{U}'), card('b', 'Instant', 3, '{2}{U}'), card('c', 'Artifact', 3, '{3}'), card('d', 'Instant', 3, '{1}{U}{R}'), card('e', 'Instant', 3, '{2}{R}')];
+    assert.equal(names(sortByColoredSymbols(cards)), 'c,b,e,d,a');
+    assert.equal(names(cards), 'a,b,c,d,e');
+});
+
+test('そのカードが出すトークンだけを、一覧から選ぶ（未取得なら空）', () => {
+    const { tokensForCard } = app('tokensForCard');
+    const list = [{ name: 'Monk', imageUrl: 'm.jpg', sources: ['短刀', '僧院'] }, { name: 'Treasure', imageUrl: 't.jpg', sources: ['僧院'] }, { name: 'Emblem', imageUrl: '', sources: ['短刀'] }];
+    assert.equal(tokensForCard(list, '短刀').map(t => t.name).join(','), 'Monk');
+    assert.equal(tokensForCard(list, '僧院').map(t => t.name).join(','), 'Monk,Treasure');
+    assert.equal(tokensForCard(null, '短刀').length, 0);
+});
+
+test('右のリストは、マナ総量 → 色（白青黒赤緑 → 多色 → 無色）→ 名前の順に並べる', () => {
+    const { sortByManaCost, manaCostColorRank } = app('sortByManaCost', 'manaCostColorRank');
+    const cards = [
+        card('無色2', 'Artifact', 2, '{2}'), card('緑1', 'Instant', 1, '{G}'), card('青赤2', 'Instant', 2, '{U}{R}'),
+        card('赤2', 'Instant', 2, '{1}{R}'), card('白1', 'Instant', 1, '{W}'), card('青2', 'Instant', 2, '{U}{U}'),
+        card('白青2', 'Instant', 2, '{W}{U}'), card('三色3', 'Instant', 3, '{U}{R}{W}'), card('黒3', 'Instant', 3, '{2}{B}')
+    ];
+    assert.equal(names(sortByManaCost(cards)), '白1,緑1,青2,赤2,白青2,青赤2,無色2,黒3,三色3');
+    assert.equal(names(cards).slice(0, 3), '無色2');
+    // 2 色は公式の並び（白青・青黒・黒赤・赤緑・緑白・白黒・青赤・黒緑・赤白・緑青）
+    const pairs = ['{W}{U}', '{U}{B}', '{B}{R}', '{R}{G}', '{G}{W}', '{W}{B}', '{U}{R}', '{B}{G}', '{R}{W}', '{G}{U}'].map(manaCostColorRank);
+    assert.deepEqual(pairs, pairs.slice().sort((a, b) => a - b));
+    assert.ok(manaCostColorRank('{G}') < manaCostColorRank('{W}{U}'));
+    assert.ok(manaCostColorRank('{W}{U}{B}{R}{G}') < manaCostColorRank('{3}'));
+    assert.ok(manaCostColorRank('{W/U}') === manaCostColorRank('{U}{W}'));
+});

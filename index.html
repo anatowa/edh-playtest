@@ -33,7 +33,9 @@
         <div class="builder-sidebar">
             <div class="sidebar-scroll">
                 <div class="side-section">
-                    <div class="side-label">デッキ</div>
+                    <div class="side-label side-label-row">デッキ
+                        <button type="button" class="sidebar-toggle-btn" onclick="toggleBuilderSidebar()" title="左のメニューを閉じて、カードの一覧を広く使う（閉じていてもデッキは切り替えられます）">« 閉じる</button>
+                    </div>
                     <div class="deck-selector-row">
                         <select id="deckSelector" onchange="switchSelectedDeck()" title="デッキを切り替える"></select>
                     </div>
@@ -106,6 +108,12 @@
         </div>
 
         <div class="builder-main">
+            <!-- 左のメニューを閉じている間だけ出す帯。メニューを開くボタンと、デッキの切り替え -->
+            <div class="sidebar-closed-bar" id="sidebarClosedBar">
+                <button type="button" class="secondary-btn" onclick="toggleBuilderSidebar()" title="左のメニュー（カード検索・デッキリスト）を開く">» メニュー</button>
+                <label class="filter-label" for="deckSelectorClosed">デッキ</label>
+                <select id="deckSelectorClosed" onchange="switchDeckFromClosedBar(this.value)" title="デッキを切り替える"></select>
+            </div>
             <div class="shared-deck-bar" id="sharedDeckBar" style="display:none;">
                 <div class="shared-deck-title">
                     <span class="shared-deck-label">共有デッキ</span>
@@ -155,8 +163,8 @@
                     <span class="deck-tools-spacer"></span>
                     <button class="owned-mode-btn" id="ownedModeBtn" aria-pressed="false" onclick="toggleOwnedCheckMode()" title="持っているカードに印を付けます。押している間は、カードを押すと「持ってる／持ってない」が切り替わります（印はデッキごとに保存します）">☑ 所持チェック</button>
                     <span class="view-mode-group" title="メインデッキの見せ方">
-                        <button class="view-mode-btn active" data-mode="grid" onclick="setDeckViewMode('grid')" title="カード画像を並べる">▦ 画像</button>
-                        <button class="view-mode-btn" data-mode="list" onclick="setDeckViewMode('list')" title="名前とマナ・コストだけを並べて、デッキ全体を一度に見る">☰ リスト</button>
+                        <button class="view-mode-btn active" data-mode="split" onclick="setDeckViewMode('split')" title="左にカード画像、右に名前とマナ・コストのリストを並べる">▦ 並べる</button>
+                        <button class="view-mode-btn" data-mode="stacksplit" onclick="setDeckViewMode('stacksplit')" title="左に、マナ総量ごとの列にカードを重ねて並べる（並び順が「タイプ順」のときはタイプごと）。右に名前とマナ・コストのリストを並べる">▥ 重ねる</button>
                     </span>
                     <span class="deck-sort-group">
                     <label class="filter-label" for="deckSortSelect">並び順</label>
@@ -973,6 +981,8 @@
     </div>
 
     <div id="hoverPreview"><img src="" alt=""></div>
+    <!-- 拡大プレビューの横に並べる絵（両面カードの裏面、出すトークン） -->
+    <div id="hoverPreviewExtras"></div>
 
     <div class="toast-message" id="toastMessage">通知メッセージ</div>
 
