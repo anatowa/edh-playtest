@@ -3,6 +3,7 @@
 
 window.addEventListener('DOMContentLoaded', () => {
     initDecksStorage();
+    applySidebarCollapsed(loadSidebarCollapsed());
 
     const tabBuilder = document.getElementById('tabBuilder');
     const tabPlay = document.getElementById('tabPlay');

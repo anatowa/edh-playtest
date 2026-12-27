@@ -503,6 +503,16 @@ textarea {
     min-width: 0;
 }
 
+/* ---------------- 左のメニューの開閉 ---------------- */
+.side-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sidebar-toggle-btn { padding: 2px 8px; font-family: inherit; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0; color: var(--text-dim); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }
+.sidebar-toggle-btn:hover { color: var(--text-strong); border-color: var(--border-strong); }
+/* 閉じている間は、メニューの代わりに細い帯を出す。デッキの切り替えだけはここでもできる */
+.sidebar-closed-bar { display: none; align-items: center; gap: 8px; flex: none; }
+.sidebar-closed-bar select { flex: 0 1 260px; min-width: 0; }
+body.sidebar-collapsed .builder-sidebar { display: none; }
+body.sidebar-collapsed:not(.shared-view) .sidebar-closed-bar { display: flex; }
+
 /* ---------------- 共有 URL で開いたときの表示 ---------------- */
 body.shared-view .builder-sidebar { display: none; }
 .shared-deck-bar {

@@ -100,6 +100,7 @@ tests/              テスト（*.test.js）と、その補助（helpers/）
   - `edh_game_changers`: Scryfall から取った Game Changer の一覧（英語名とルール文、取得した日時）。ブラケットの目安に使い、1週間たったら取り直す
   - `edh_price_cards` / `edh_price_options` / `edh_price_results` / `edh_price_images_v1`: 価格調査のカードリスト、検索条件、前回の結果、カード画像の URL
   - `edh_price_cards_auto`: 所持チェックの「持ってないカード」から自動で入れた価格調査のカードリスト（今のリストがこれと同じなら、手で書き換えていないとみなして、次も自動で入れ直す）
+  - `edh_sidebar_collapsed`: デッキ構築の左のメニューを閉じているか（`1` で閉じている。画面の使い方の好みなので、バックアップには入れない）
   - `edh_price_relay`: 合言葉つきの中継サーバーの URL と合言葉、接続先の選択（`mode`: `local` / `relay`。無ければ自動）
 - **WONDER（wonder.wisdom-guild.net）への問い合わせは必ず `server.js` または `worker/src/index.js` の `fetchUpstream` を通す。** 2 秒以上間隔を空けて1件ずつ送り、同じ検索は 10 分キャッシュする仕組みが入っている。Workers は要求ごとに別々のインスタンスで動くことがあり、間隔もキャッシュ（メモリ上。Cache API は `*.workers.dev` では効かない）も同じインスタンスの中でしか効かないので、中継経由のときはカード間の 2 秒待ちを画面側（`fetchPriceCard`）でも行う。WONDER の `robots.txt` は検索ページのクロールを禁止しているため、人が操作したときだけ検索する個人利用の前提を崩さない（自動で繰り返す処理を足さない）。
 - **合言葉なしで WONDER に問い合わせる経路を足さない。** 中継（`worker/`）は `PRICE_TOKEN` が合わない要求を 401 で断り、発信元（`ALLOWED_ORIGINS`）とレート制限（`wrangler.jsonc` の `ratelimits`）でも守る。合言葉を不要にしたり、公開サイトから直接 WONDER を読む処理を足したりしない（不特定多数への公開は Wisdom Guild の規約で管理者の事前承諾が要る）。

@@ -33,7 +33,9 @@
         <div class="builder-sidebar">
             <div class="sidebar-scroll">
                 <div class="side-section">
-                    <div class="side-label">デッキ</div>
+                    <div class="side-label side-label-row">デッキ
+                        <button type="button" class="sidebar-toggle-btn" onclick="toggleBuilderSidebar()" title="左のメニューを閉じて、カードの一覧を広く使う（閉じていてもデッキは切り替えられます）">« 閉じる</button>
+                    </div>
                     <div class="deck-selector-row">
                         <select id="deckSelector" onchange="switchSelectedDeck()" title="デッキを切り替える"></select>
                     </div>
@@ -106,6 +108,12 @@
         </div>
 
         <div class="builder-main">
+            <!-- 左のメニューを閉じている間だけ出す帯。メニューを開くボタンと、デッキの切り替え -->
+            <div class="sidebar-closed-bar" id="sidebarClosedBar">
+                <button type="button" class="secondary-btn" onclick="toggleBuilderSidebar()" title="左のメニュー（カード検索・デッキリスト）を開く">» メニュー</button>
+                <label class="filter-label" for="deckSelectorClosed">デッキ</label>
+                <select id="deckSelectorClosed" onchange="switchDeckFromClosedBar(this.value)" title="デッキを切り替える"></select>
+            </div>
             <div class="shared-deck-bar" id="sharedDeckBar" style="display:none;">
                 <div class="shared-deck-title">
                     <span class="shared-deck-label">共有デッキ</span>
