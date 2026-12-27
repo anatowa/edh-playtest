@@ -277,3 +277,22 @@ test('決まりごとの表示: カードごとの呼び名と、種類ごとの
     assert.equal(summarizeRuleIssues(issues, '種').join(' ／ '), '禁止カード 1種 ／ 固有色外 2種 ／ 同名が複数 1種');
     assert.equal(summarizeRuleIssues(issues).join(','), '禁止カード 1,固有色外 2,同名が複数 1');
 });
+
+test('列表示用に、同じ名前のカードを 1 つにまとめて枚数を数える', () => {
+    const { stackSameNameCards } = app('stackSameNameCards');
+    const cards = [{ name: '森' }, { name: 'Sol Ring' }, { name: '森' }, { name: 'sol ring' }, { name: '島' }, { name: '森' }];
+    const out = stackSameNameCards(cards).map(e => e.card.name + ':' + e.count).join(',');
+    assert.equal(out, '森:3,Sol Ring:2,島:1');
+    assert.equal(stackSameNameCards(null).length, 0);
+});
+
+test('列表示の列の中は、色マナ・シンボルの少ない順に並べる（同じ数なら元の順）', () => {
+    const { countColoredManaSymbols, sortByColoredSymbols } = app('countColoredManaSymbols', 'sortByColoredSymbols');
+    assert.equal(countColoredManaSymbols('{1}{U}{R}'), 2);
+    assert.equal(countColoredManaSymbols('{X}{2}{C}'), 0);
+    assert.equal(countColoredManaSymbols('{U/R}{2/U}{U/P}'), 3);
+    assert.equal(countColoredManaSymbols(''), 0);
+    const cards = [card('a', 'Instant', 3, '{U}{U}{U}'), card('b', 'Instant', 3, '{2}{U}'), card('c', 'Artifact', 3, '{3}'), card('d', 'Instant', 3, '{1}{U}{R}'), card('e', 'Instant', 3, '{2}{R}')];
+    assert.equal(names(sortByColoredSymbols(cards)), 'c,b,e,d,a');
+    assert.equal(names(cards), 'a,b,c,d,e');
+});

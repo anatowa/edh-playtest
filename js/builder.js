@@ -531,7 +531,7 @@ function toggleRuleIssueFilter() {
 }
 
 function setDeckViewMode(mode) {
-    currentViewMode = mode === 'list' ? 'list' : 'grid';
+    currentViewMode = mode === 'list' || mode === 'stack' ? mode : 'grid';
     renderBuilderPreview();
 }
 
@@ -889,6 +889,28 @@ function renderBuilderPreview() {
             col.className = 'deck-list-group';
             col.innerHTML = '<div class="deck-list-head"><span>' + escapeHtml(group.label) + '</span><b>' + group.cards.length + '</b></div>';
             group.cards.forEach(card => col.appendChild(createDeckRowElement(card, issueTextOf(card))));
+            mainGrid.appendChild(col);
+        });
+    } else if (currentViewMode === 'stack') {
+        // 列表示: まとまりごとの列に、カードを名前の帯だけ見えるように重ねる。デッキ全体を一画面で見渡すため。
+        // 並び順が「タイプ順」のときだけタイプごと、それ以外はマナ総量ごとの列にする
+        mainGrid.className = 'deck-stack-view';
+        groupDeckCards(displayMainCards, currentSortMode === 'type' ? 'type' : 'cmc').forEach(group => {
+            const col = document.createElement('div');
+            col.className = 'deck-stack-col';
+            col.innerHTML = '<div class="deck-stack-head"><span>' + escapeHtml(group.label) + '</span><b>' + group.cards.length + '</b></div>';
+            // 同じ名前のカード（基本土地など）は 1 枚にまとめて、枚数を札で出す
+            // 列の中は、色マナ・シンボルの少ない順（色拘束の軽いカードが上）
+            stackSameNameCards(sortByColoredSymbols(group.cards)).forEach(entry => {
+                const el = createCardWrapperElement(entry.card, false, issueTextOf(entry.card));
+                if (entry.count > 1) {
+                    const badge = document.createElement('span');
+                    badge.className = 'deck-stack-count';
+                    badge.innerText = '×' + entry.count;
+                    el.querySelector('.card-frame').appendChild(badge);
+                }
+                col.appendChild(el);
+            });
             mainGrid.appendChild(col);
         });
     } else {

@@ -792,6 +792,30 @@ function groupDeckCards(cards, mode) {
     }));
 }
 
+// マナ・コストに含まれる色マナ・シンボルの数。混成（{U/R}、{2/U}）やファイレクシア（{U/P}）は 1 つと数え、
+// 数字・X・無色（{C}）は数えない
+function countColoredManaSymbols(manaCost) {
+    return (String(manaCost || '').match(/\{[^}]+\}/g) || []).filter(sym => /[WUBRG]/.test(sym)).length;
+}
+
+// 列表示の列の中を、色マナ・シンボルの少ない順に並べる（色拘束の軽いカードが上）。同じ数なら元の順のまま。元の配列は変えない
+function sortByColoredSymbols(cards) {
+    return (cards || []).map((c, i) => ({ c, i, n: countColoredManaSymbols(c.manaCost) }))
+        .sort((a, b) => a.n - b.n || a.i - b.i).map(x => x.c);
+}
+
+// 列表示用に、同じ名前のカードを 1 つにまとめて枚数を数える。順番は最初に出てきた順のまま
+function stackSameNameCards(cards) {
+    const entries = [];
+    const byKey = {};
+    (cards || []).forEach(c => {
+        const key = normalizeCardNameKey(c.name);
+        if (byKey[key]) byKey[key].count++;
+        else entries.push(byKey[key] = { card: c, count: 1 });
+    });
+    return entries;
+}
+
 // デッキ一覧の並べ替え。'list' はデッキリストの順のまま。元の配列は変えない
 const DECK_SORT_TYPE_ORDER = ['creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'planeswalker', 'other', 'land'];
 function sortDeckCards(cards, mode) {
