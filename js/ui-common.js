@@ -111,6 +111,21 @@ function computeHoverPreviewBox(rect, viewW, viewH, large) {
     return { left, top, width: w, height: h };
 }
 
+// 拡大プレビューの横に並べる小さい絵（裏面やトークン）の位置。count 枚を縦に並べ、高さの合計はプレビューを超えない。
+// プレビューの外側に置けなければ、カーソルを置いた要素をはさんだ反対側。どちらにも置けなければ null
+function computeHoverExtrasBox(pos, rect, viewW, count) {
+    if (!(count > 0)) return null;
+    const ratio = 300 / 418, gap = 8, margin = 8;
+    const itemHeight = Math.min(pos.height * 0.55, (pos.height - gap * (count - 1)) / count);
+    const w = itemHeight * ratio;
+    const fits = (x) => x >= margin && x + w <= viewW - margin;
+    const onRight = pos.left >= rect.left;
+    let left = onRight ? pos.left + pos.width + gap : pos.left - gap - w;
+    if (!fits(left)) left = onRight ? rect.left - 16 - w : rect.right + 16;
+    if (!fits(left)) return null;
+    return { left, top: pos.top, width: w, itemHeight };
+}
+
 function placeHoverPreview(box, pos) {
     box.style.left = pos.left + 'px';
     box.style.top = pos.top + 'px';
@@ -127,7 +142,7 @@ function initHoverPreview() {
 
     const hide = () => {
         clearTimeout(timer);
-        box.classList.remove('show');
+        hideHoverPreview();
     };
 
     document.addEventListener('mouseover', (e) => {
@@ -158,20 +173,44 @@ function initHoverPreview() {
     document.addEventListener('scroll', hide, true);
 }
 
-// 指定した要素の横に、カード画像の拡大プレビューを出す（デッキ一覧のリスト表示で使う）
-function showHoverPreviewFor(el, imageUrl) {
+// 指定した要素の横に、カード画像の拡大プレビューを出す（デッキ一覧のリストの行と、重ねた列のカードで使う）。
+// opts.large: 一人回しと同じ大きさで出す。opts.extras: 横に小さく並べる絵の URL（裏面やトークン）
+function showHoverPreviewFor(el, imageUrl, opts) {
     const box = document.getElementById('hoverPreview');
     if (!box || !el || !imageUrl || isAnyModalOpen()) return;
+    const large = !!(opts && opts.large);
     const img = box.querySelector('img');
     img.src = imageUrl;
     img.dataset.shown = imageUrl;
-    placeHoverPreview(box, computeHoverPreviewBox(el.getBoundingClientRect(), window.innerWidth, window.innerHeight, false));
+    // 大きく出すとぼやけるので、高解像度版が読み込めたら差し替える
+    const big = large ? largeImageUrlOf(imageUrl) : '';
+    if (big) {
+        const loader = new Image();
+        loader.onload = () => { if (img.dataset.shown === imageUrl && box.classList.contains('show')) img.src = big; };
+        loader.src = big;
+    }
+    const rect = el.getBoundingClientRect();
+    const pos = computeHoverPreviewBox(rect, window.innerWidth, window.innerHeight, large);
+    placeHoverPreview(box, pos);
     box.classList.add('show');
+
+    const side = document.getElementById('hoverPreviewExtras');
+    if (!side) return;
+    const extras = (opts && opts.extras) || [];
+    const sidePos = computeHoverExtrasBox(pos, rect, window.innerWidth, extras.length);
+    side.classList.toggle('show', !!sidePos);
+    if (!sidePos) return;
+    side.innerHTML = extras.map(url => '<img src="' + escapeHtml(url) + '" alt="" style="height:' + sidePos.itemHeight + 'px;">').join('');
+    side.style.left = sidePos.left + 'px';
+    side.style.top = sidePos.top + 'px';
+    side.style.width = sidePos.width + 'px';
 }
 
 function hideHoverPreview() {
     const box = document.getElementById('hoverPreview');
     if (box) box.classList.remove('show');
+    const side = document.getElementById('hoverPreviewExtras');
+    if (side) side.classList.remove('show');
 }
 
 let toastTimer = null;

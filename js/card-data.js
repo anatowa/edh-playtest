@@ -772,7 +772,7 @@ function manaCostSymbols(manaCost) {
         .filter(sym => /^[a-z0-9]+$/.test(sym));
 }
 
-// リスト表示のまとまり。マナ総量順のときはマナ総量ごと、名前順のときは1つ、それ以外はタイプごとに分ける
+// 右のリストのまとまり。マナ総量順のときはマナ総量ごと、名前順のときは1つ、それ以外はタイプごとに分ける
 const DECK_GROUP_TYPE_LABELS = { creature: 'クリーチャー', instant: 'インスタント', sorcery: 'ソーサリー', artifact: 'アーティファクト', enchantment: 'エンチャント', planeswalker: 'プレインズウォーカー', other: 'その他', land: '土地' };
 function groupDeckCards(cards, mode) {
     const list = cards || [];
@@ -798,13 +798,34 @@ function countColoredManaSymbols(manaCost) {
     return (String(manaCost || '').match(/\{[^}]+\}/g) || []).filter(sym => /[WUBRG]/.test(sym)).length;
 }
 
-// 列表示の列の中を、色マナ・シンボルの少ない順に並べる（色拘束の軽いカードが上）。同じ数なら元の順のまま。元の配列は変えない
+// マナ・コストの色の並び。公式のカード番号の順（白・青・黒・赤・緑 → 多色 → 無色）に合わせる。
+// 多色の中は色の数が少ない順で、同じ数なら公式のマナ・シンボルの並び（白青・青黒・黒赤・赤緑・緑白・白黒・青赤・黒緑・赤白・緑青 …）の順
+const MANA_COST_COLOR_ORDER = ['W', 'U', 'B', 'R', 'G',
+    'WU', 'UB', 'BR', 'RG', 'GW', 'WB', 'UR', 'BG', 'RW', 'GU',
+    'GWU', 'WUB', 'UBR', 'BRG', 'RGW', 'WBG', 'URW', 'BGU', 'RWB', 'GUR',
+    'WUBR', 'UBRG', 'BRGW', 'RGWU', 'GWUB', 'WUBRG'];
+const MANA_COST_COLOR_KEYS = MANA_COST_COLOR_ORDER.map(o => o.split('').sort().join(''));
+function manaCostColorRank(manaCost) {
+    const colors = cardCostColors(manaCost);
+    if (colors.length === 0) return MANA_COST_COLOR_KEYS.length;
+    return MANA_COST_COLOR_KEYS.indexOf(colors.slice().sort().join(''));
+}
+
+// 右のリストの並び。マナ総量の小さい順 → マナ・コストの色の順 → 名前順。元の配列は変えない
+function sortByManaCost(cards) {
+    return (cards || []).map((c, i) => ({ c, i, rank: manaCostColorRank(c.manaCost) }))
+        .sort((a, b) => (a.c.cmc || 0) - (b.c.cmc || 0) || a.rank - b.rank ||
+            String(a.c.name || '').localeCompare(String(b.c.name || ''), 'ja') || a.i - b.i)
+        .map(x => x.c);
+}
+
+// 「重ねる」の列の中を、色マナ・シンボルの少ない順に並べる（色拘束の軽いカードが上）。同じ数なら元の順のまま。元の配列は変えない
 function sortByColoredSymbols(cards) {
     return (cards || []).map((c, i) => ({ c, i, n: countColoredManaSymbols(c.manaCost) }))
         .sort((a, b) => a.n - b.n || a.i - b.i).map(x => x.c);
 }
 
-// 列表示用に、同じ名前のカードを 1 つにまとめて枚数を数える。順番は最初に出てきた順のまま
+// デッキ一覧用に、同じ名前のカードを 1 つにまとめて枚数を数える。順番は最初に出てきた順のまま
 function stackSameNameCards(cards) {
     const entries = [];
     const byKey = {};
@@ -1549,6 +1570,11 @@ function buildDeckTokenList(sources, tokensById) {
     });
     const rank = (t) => !/^Token\b/.test(t.typeLine) ? 2 : (/Creature/.test(t.typeLine) ? 0 : 1);
     return [...byKey.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.pt.localeCompare(b.pt));
+}
+
+// トークンなどの一覧のうち、そのカードが出すもの（絵があるものだけ）。一覧が未取得（null）なら空
+function tokensForCard(list, cardName) {
+    return (list || []).filter(t => t.imageUrl && (t.sources || []).includes(cardName));
 }
 
 // 準備物としてコピーする文面

@@ -155,9 +155,8 @@
                     <span class="deck-tools-spacer"></span>
                     <button class="owned-mode-btn" id="ownedModeBtn" aria-pressed="false" onclick="toggleOwnedCheckMode()" title="持っているカードに印を付けます。押している間は、カードを押すと「持ってる／持ってない」が切り替わります（印はデッキごとに保存します）">☑ 所持チェック</button>
                     <span class="view-mode-group" title="メインデッキの見せ方">
-                        <button class="view-mode-btn active" data-mode="grid" onclick="setDeckViewMode('grid')" title="カード画像を並べる">▦ 画像</button>
-                        <button class="view-mode-btn" data-mode="list" onclick="setDeckViewMode('list')" title="名前とマナ・コストだけを並べて、デッキ全体を一度に見る">☰ リスト</button>
-                        <button class="view-mode-btn" data-mode="stack" onclick="setDeckViewMode('stack')" title="マナ総量ごとの列にカードを重ねて並べ、デッキ全体を一度に見る（並び順が「タイプ順」のときはタイプごと）">▥ 列</button>
+                        <button class="view-mode-btn active" data-mode="split" onclick="setDeckViewMode('split')" title="左にカード画像、右に名前とマナ・コストのリストを並べる">▦ 並べる</button>
+                        <button class="view-mode-btn" data-mode="stacksplit" onclick="setDeckViewMode('stacksplit')" title="左に、マナ総量ごとの列にカードを重ねて並べる（並び順が「タイプ順」のときはタイプごと）。右に名前とマナ・コストのリストを並べる">▥ 重ねる</button>
                     </span>
                     <span class="deck-sort-group">
                     <label class="filter-label" for="deckSortSelect">並び順</label>
@@ -974,6 +973,8 @@
     </div>
 
     <div id="hoverPreview"><img src="" alt=""></div>
+    <!-- 拡大プレビューの横に並べる絵（両面カードの裏面、出すトークン） -->
+    <div id="hoverPreviewExtras"></div>
 
     <div class="toast-message" id="toastMessage">通知メッセージ</div>
 

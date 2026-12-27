@@ -33,3 +33,23 @@ test('小さいプレビュー（デッキのリスト表示）は 300x418 の�
     assert.strictEqual(b.width, 300);
     assert.strictEqual(b.height, 418);
 });
+
+test('横に並べる絵は、プレビューの外側に置く。置けなければ要素の反対側、それも無理なら出さない', () => {
+    const { computeHoverExtrasBox } = app('computeHoverExtrasBox');
+    const pos = { left: 366, top: 90, width: 588, height: 820 };
+    const right = computeHoverExtrasBox(pos, rect(200, 300, 150, 209), 2000, 2);
+    assert.strictEqual(right.left, 366 + 588 + 8);
+    assert.strictEqual(right.top, 90);
+    assert.ok(right.itemHeight * 2 + 8 <= 820);
+    // 3 枚でも高さの合計はプレビューを超えない
+    assert.ok(computeHoverExtrasBox(pos, rect(200, 300, 150, 209), 2000, 3).itemHeight * 3 + 16 <= 820 + 0.001);
+    // プレビューが要素の左にあるときは、さらに左
+    const leftPos = { left: 1096, top: 90, width: 588, height: 820 };
+    const left = computeHoverExtrasBox(leftPos, rect(1700, 300, 150, 209), 2000, 1);
+    assert.ok(left.left + left.width <= 1096 - 8 + 0.001);
+    // 右の外側に収まらないときは、要素の左側
+    const tight = computeHoverExtrasBox({ left: 700, top: 90, width: 588, height: 820 }, rect(534, 300, 150, 209), 1400, 1);
+    assert.ok(tight.left + tight.width <= 534 - 16 + 0.001);
+    assert.strictEqual(computeHoverExtrasBox(pos, rect(200, 300, 150, 209), 1000, 1), null);
+    assert.strictEqual(computeHoverExtrasBox(pos, rect(200, 300, 150, 209), 2000, 0), null);
+});
