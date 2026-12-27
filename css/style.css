@@ -609,7 +609,8 @@ body.shared-view .builder-sidebar { display: none; }
 }
 
 .commander-row { display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap; }
-.commander-row #commanderPreviewGrid { flex-shrink: 0; align-self: flex-start; }
+/* 統率者はデッキの主役なので、ほかのカードより大きく出す。分析の「概要」タブの高さとほぼそろう大きさ */
+.commander-row #commanderPreviewGrid { --card-w: 180px; --card-h: calc(var(--card-w) * 1.391); flex-shrink: 0; align-self: flex-start; }
 .commander-row #commanderPreviewGrid .card-wrapper { border-color: rgba(226, 184, 77, 0.55); box-shadow: 0 0 0 1px rgba(226, 184, 77, 0.15); }
 /* 分析パネルの格子。左の列は枠の枚数と引ける確率、右の列はマナ（色・カーブ）。段ごとに左右の高さがそろう。
    ターン別の出せるマナは2列ぶんの幅を使う。幅が足りないときは1列にする */
