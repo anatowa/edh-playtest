@@ -2362,7 +2362,8 @@ body:has(#viewPlay.active .opening-banner:not([hidden])) #toastMessage { bottom:
 /* メインデッキの一覧: 左にカード（画像か列）、右に細いリスト。リストは画面に留めて、中だけをスクロールさせる */
 .deck-split-view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); gap: 14px; align-items: start; }
 .deck-split-list { position: sticky; top: 0; max-height: var(--split-list-h, 70vh); overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
-.deck-split-list .deck-list-head { position: sticky; top: 0; z-index: 1; }
+/* 見出しは、スクロールしてきた行の印（z-index 2）より上に置く */
+.deck-split-list .deck-list-head { position: sticky; top: 0; z-index: 3; }
 .deck-split-list .deck-list-head:not(:first-child) { border-top: 1px solid var(--border); }
 /* 狭い画面では横に並べず、リストを上に置く */
 @media (max-width: 900px) {
